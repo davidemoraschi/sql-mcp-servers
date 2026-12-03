@@ -41,3 +41,5 @@ compile_commands.json
 .amazonq/
 *.csv
 /doc/SnowflakeMCP.cpp
+/doc/SnowflakeQueryTool.cpp
+/doc/SnowflakeQueryTool.h
