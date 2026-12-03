@@ -3,6 +3,10 @@ project(sqlite-mcp-server C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+if(MSVC)
+    # CMake's default flags add /W3; replace it so the target-level /W4 is not overridden (D9025).
+    string(REPLACE "/W3" "/W4" CMAKE_C_FLAGS "${CMAKE_C_FLAGS}")
+endif()
 
 include_directories(include)
 
@@ -180,7 +184,7 @@ foreach(tgt IN LISTS MCP_TARGETS)
     endif()
     if(MSVC)
         target_compile_options(${tgt} PRIVATE
-            /W3
+            /W4
             $<$<CONFIG:Release>:/O2 /GL /Gy /Gw /MD>
             $<$<CONFIG:MinSizeRel>:/O1 /GL /Gy /Gw /MD>
         )

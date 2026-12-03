@@ -162,7 +162,7 @@ static bool bq_http(const char *method, const char *host, const char *path,
     SfHttpRequest rq; char *auth = NULL;
     if (host == NULL) host = g_bq.host;
     memset(&rq, 0, sizeof(rq));
-    if (host != BQ_TOKEN_HOST) {
+    if (host == NULL || strcmp(host, BQ_TOKEN_HOST) != 0) {
         if (!g_bq.access_token || time(NULL) >= g_bq.token_expiry) {
             if (!bq_refresh()) { snprintf(err, err_size, "Google user OAuth failed; check the Desktop OAuth client configuration and user consent"); return false; }
         }

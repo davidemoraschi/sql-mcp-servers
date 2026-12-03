@@ -10,12 +10,12 @@ Native C11 MCP (Model Context Protocol) servers over stdio, one executable per d
 
 Scripts and build systems produce output in different places. Use the one that matches your platform.
 
-- **Linux, scripted:** `./build.sh` writes binaries to `bin/`. It builds SQLite and PostgreSQL always, and Snowflake, BigQuery, and Athena only if `pkg-config --exists libcurl` succeeds.
-- **Linux, Makefile:** `make` writes binaries to the repo root (not `bin/`). `make clean` removes them.
-- **Windows, scripted:** run `build.bat` from a Developer Command Prompt (needs `cl.exe`). It writes to `bin\`. Without `cl.exe` it falls back to CMake in `build/`.
-- **CMake (any platform):** `cmake -S . -B build && cmake --build build --config Release`. CMake also builds the Athena crypto unit-test runner (`mcp_test_runner_athena`), which the scripts do not.
+- **Linux, scripted:** `./build.sh` runs CMake in `build/` and copies the binaries to `bin/`. It needs `cmake`; Snowflake, BigQuery, and Athena are built only when CMake finds libcurl.
+- **Linux, Makefile:** `make` runs the same CMake build and copies the binaries to the repo root (not `bin/`). `make clean` removes `build/`.
+- **Windows, scripted:** `build.bat` runs CMake in `build\` and copies the binaries to `bin\`. Run it from a Developer Command Prompt so `cmake` and the MSVC toolchain are on the PATH.
+- **CMake (any platform):** `cmake -S . -B build && cmake --build build --config Release`. CMake also builds the Athena crypto unit-test runner (`mcp_test_runner_athena`).
 
-Scripts and CI expect `bin/`. There is no lint step and no formatter config in the repo.
+`CMakeLists.txt` is the only list of sources and compiler flags. The three scripts are thin wrappers around it, so add new sources there. Scripts and CI expect `bin/`. There is no lint step and no formatter config in the repo.
 
 ## Test
 
@@ -73,4 +73,4 @@ To add a tool, change the schema and handler in `rdbms_tools.c`, then implement 
 - **Protocol versions:** `initialize` answers `2025-11-25`, `server/discover` answers `2026-07-28`. Both are supported; check `tools_handle_initialize` and `tools_handle_discover` before changing either.
 - **Platform split:** Windows builds use WinHTTP and system libraries only. Linux builds need libcurl for Snowflake, BigQuery, and Athena.
 - **Line budget:** the README and file headers ask for small source files (the headers name 150–450 lines per file). `src/snowflake/sf_query.c` is over 500 lines, so treat the budget as a guideline.
-- **Duplicate Postgres sources at the top of `src/`.** `src/db_postgres.c` and `src/test_runner_postgres.c` differ from their `src/postgres/` counterparts. The build scripts and CMake use `src/postgres/`. Edit those, not the root copies. `build.bat` currently compiles the root test runner first and then overwrites its output with the `src/postgres/` one.
+- **Postgres sources live only in `src/postgres/`.** The old root copies of `db_postgres.c`, `main_postgres.c`, `pg_md5.c`, `pg_scram.c` and `test_runner_postgres.c` were removed. Do not recreate them at the top of `src/`.
