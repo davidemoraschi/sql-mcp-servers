@@ -10,11 +10,13 @@
 #include <stdbool.h>
 
 #include "db_sqlite.h"
+#include "rdbms_tools.h"
 #include "mcp_loop.h"
 
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
     mcp_configure_stdio();
+    tools_set_errors_as_results(true);
 
     fprintf(stderr, "[INFO] Starting SQLite MCP Server (Dual-Era 2024-11-05 / 2026-07-28 / JSON-RPC 2.0)...\n");
 

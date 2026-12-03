@@ -36,6 +36,7 @@ int main(void) {
         "Check BigQuery API connectivity, current project, user, and location", false
     };
     tools_set_profile(&profile);
+    tools_set_errors_as_results(true);
 
     BqConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
