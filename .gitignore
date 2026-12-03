@@ -40,5 +40,4 @@ compile_commands.json
 *.sqlite3
 .amazonq/
 *.csv
-/SnowflakeMCP.cpp
 /doc/SnowflakeMCP.cpp
