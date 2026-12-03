@@ -30,7 +30,10 @@
 
 #define SF_HOST_SUFFIX       ".snowflakecomputing.com"
 #define SF_DEFAULT_QUERY_SEC 300
-#define SF_POLL_INTERVAL_MS  1000
+/* Poll backoff for long-running queries: start short so quick queries return
+ * fast, then double up to a cap so long ones send fewer requests. */
+#define SF_POLL_INITIAL_MS   250
+#define SF_POLL_MAX_MS       5000
 #define SF_REQ_TIMEOUT_MS    60000
 
 typedef struct {
@@ -269,6 +272,7 @@ static SqOutcome sq_execute(const char *sql, SfQueryResult *res) {
     SqOutcome out = SQ_FAILED;
     const JsonValue *data;
     const JsonValue *fmt = NULL;
+    int poll_ms = SF_POLL_INITIAL_MS;
 
     memset(&http, 0, sizeof(http));
     if (!body) { sq_set_error(res, "Out of memory"); return SQ_FAILED; }
@@ -307,7 +311,8 @@ static SqOutcome sq_execute(const char *sql, SfQueryResult *res) {
             method = "GET";
             cur_path = poll_path;
             cur_body = NULL;
-            sq_sleep_ms(SF_POLL_INTERVAL_MS);
+            sq_sleep_ms(poll_ms);
+            poll_ms = poll_ms * 2 > SF_POLL_MAX_MS ? SF_POLL_MAX_MS : poll_ms * 2;
             continue;
         }
         break;
