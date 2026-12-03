@@ -198,15 +198,16 @@ int main(int argc, char **argv) {
         send_json_line(&proc, "{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"tools/call\",\"params\":{\"name\":\"write_query\",\"arguments\":{\"sql\":\"CREATE TEMP TABLE _mcp_test (id int)\"}}}"),
         strstr(resp, "\"id\":13") && (verify_dual_channel(resp, 13) || strstr(resp, "error")));
 
-    /* TC-14: read_query blocked for write statement */
+    /* TC-14: read_query blocked for write statement.
+     * Tool failures come back as a result with isError=true (tools_set_errors_as_results). */
     RUN(14, "read_query rejects INSERT statement",
         send_json_line(&proc, "{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"tools/call\",\"params\":{\"name\":\"read_query\",\"arguments\":{\"sql\":\"INSERT INTO _mcp_test VALUES (1)\"}}}"),
-        strstr(resp, "\"id\":14") && strstr(resp, "error"));
+        strstr(resp, "\"id\":14") && strstr(resp, "\"isError\":true"));
 
-    /* TC-15: Identifier sanitization */
+    /* TC-15: Identifier sanitization (rejected as a tool error, isError=true) */
     RUN(15, "Identifier sanitization - describe_table with injection attempt",
         send_json_line(&proc, "{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"tools/call\",\"params\":{\"name\":\"describe_table\",\"arguments\":{\"table_name\":\"users; DROP TABLE users;\"}}}"),
-        strstr(resp, "\"id\":15") && strstr(resp, "error"));
+        strstr(resp, "\"id\":15") && strstr(resp, "\"isError\":true") && strstr(resp, "Invalid table identifier"));
 
     /* TC-16: backup_database not offered for PostgreSQL */
     RUN(16, "backup_database not available for PostgreSQL",
