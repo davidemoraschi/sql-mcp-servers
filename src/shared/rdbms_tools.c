@@ -17,8 +17,14 @@ static McpProfile g_profile = {
     true
 };
 
+static bool g_errors_as_results = false;
+
 void tools_set_profile(const McpProfile *profile) {
     if (profile) g_profile = *profile;
+}
+
+void tools_set_errors_as_results(bool enable) {
+    g_errors_as_results = enable;
 }
 
 void tools_handle_initialize(const char *id) {
@@ -113,6 +119,21 @@ static void send_tool_response(const char *id, DbQueryResult *res) {
     if (!res->success) {
         const char *message = res->error_message ? res->error_message : "Execution failed";
         char *escaped = json_escape_string(message);
+        if (g_errors_as_results && escaped) {
+            size_t len = strlen(escaped) + 160;
+            char *result = (char *)malloc(len);
+            if (result) {
+                snprintf(result, len,
+                    "{\"resultType\":\"complete\",\"isError\":true,"
+                    "\"content\":[{\"type\":\"text\",\"text\":\"%s\"}]}",
+                    escaped);
+                json_rpc_send_result(id, result);
+                free(result);
+                free(escaped);
+                db_free_result(res);
+                return;
+            }
+        }
         char *err_json = NULL;
         if (escaped) {
             size_t len = strlen(escaped) + 16;

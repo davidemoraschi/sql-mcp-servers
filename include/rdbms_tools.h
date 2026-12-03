@@ -19,6 +19,11 @@ typedef struct {
 
 void tools_set_profile(const McpProfile *profile);
 
+/* When enabled, a failed tools/call returns a normal result with isError=true
+ * and the full backend message in content[] (MCP tool execution error), instead
+ * of a JSON-RPC error whose message is generic. Off by default. */
+void tools_set_errors_as_results(bool enable);
+
 void tools_handle_initialize(const char *id);
 void tools_handle_discover(const char *id);
 void tools_handle_list(const char *id);

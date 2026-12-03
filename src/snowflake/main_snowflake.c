@@ -49,6 +49,7 @@ int main(int argc, char **argv) {
     profile.health_desc = "Check Snowflake connectivity and report the current account, region, user, role, warehouse, database, schema and version";
     profile.has_backup = false;
     tools_set_profile(&profile);
+    tools_set_errors_as_results(true);
 
     SfSessionConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
