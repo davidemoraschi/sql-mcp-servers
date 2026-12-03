@@ -5,7 +5,8 @@
  *         db_execute_read, db_execute_write, db_backup, db_explain,
  *         db_infer_relationships, db_list_tables,
  *         db_check_health, db_generate_erd_plantuml
- *         (db_describe_table lives in db_snowflake_describe.c)
+ *         (db_describe_table lives in db_snowflake_describe.c; date/time
+ *         cells are rendered as ISO 8601 by db_snowflake_temporal.c)
  *
  * Also exposes the internal g_ready / g_read_only flags and formatting helpers
  * used by db_snowflake_transfer.c and db_snowflake_describe.c via
@@ -165,7 +166,7 @@ DbQueryResult sf_run(const char *sql) {
     DbQueryResult res; memset(&res, 0, sizeof(res));
     SfBuf md = {NULL,0,0,false}, js = {NULL,0,0,false};
     size_t cols = sf_col_count(&q);
-    char num[40];
+    char num[SF_CELL_BUF];
     long shown = 0;
 
     /* Header row */
@@ -187,7 +188,7 @@ DbQueryResult sf_run(const char *sql) {
                 sf_buf_str(&md, "\n|"); \
                 sf_buf_str(&js, shown ? ",{" : "{"); \
                 for (size_t _c = 0; _c < cols; _c++) { \
-                    _t = sf_cell_text(_c < _row->u.array.count ? _row->u.array.items[_c] : NULL, num, sizeof(num), &_null); \
+                    _t = sf_cell_value(&q, _c, _c < _row->u.array.count ? _row->u.array.items[_c] : NULL, num, sizeof(num), &_null); \
                     sf_buf_str(&md, " "); sf_md_cell(&md, _t); sf_buf_str(&md, " |"); \
                     sf_buf_str(&js, _c ? ",\"" : "\""); sf_buf_json_escaped(&js, sf_column_name(&q, _c)); \
                     if (_null) sf_buf_str(&js, "\":null"); \
