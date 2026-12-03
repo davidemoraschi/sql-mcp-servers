@@ -51,6 +51,7 @@ int main(int argc, char **argv) {
     profile.health_desc = "Check PostgreSQL connectivity and report database, user, server address, version, size, and time";
     profile.has_backup  = false;
     tools_set_profile(&profile);
+    tools_set_errors_as_results(true);
 
     const char *mode = getenv("PG_ACCESS_MODE");
     bool read_only = mode && iequals(mode, "READONLY");
