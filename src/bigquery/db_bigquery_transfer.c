@@ -11,7 +11,8 @@
 
 static char *bqt_dup(const char *s) {
     size_t n = strlen(s) + 1; char *p = (char *)malloc(n);
-    if (p) memcpy(p, s, n); return p;
+    if (p) memcpy(p, s, n);
+    return p;
 }
 
 static void bqt_write_cell(FILE *f, const char *s, char delimiter) {
