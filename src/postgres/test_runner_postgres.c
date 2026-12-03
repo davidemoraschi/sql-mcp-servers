@@ -107,7 +107,8 @@ static bool verify_dual_channel(const char *resp, int id) {
     char pat[32]; snprintf(pat, sizeof(pat), "\"id\":%d", id);
     return strstr(resp, pat) && strstr(resp, "\"resultType\":\"complete\"") &&
            strstr(resp, "\"content\":[") && strstr(resp, "\"type\":\"text\"") &&
-           strstr(resp, "\"structuredContent\":");
+           strstr(resp, "\"structuredContent\":{") &&    /* an object, valid in 2025-11-25 and 2026-07-28 */
+           !strstr(resp, "\"rows\":{\"rows\":");          /* rows are wrapped exactly once */
 }
 
 #define RUN(id, label, send_expr, pass_expr) do { \

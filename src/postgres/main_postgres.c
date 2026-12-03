@@ -32,6 +32,7 @@ int main(int argc, char **argv) {
     profile.db_label    = "PostgreSQL";
     profile.health_desc = "Check PostgreSQL connectivity and report database, user, server address, version, size, and time";
     profile.has_backup  = false;
+    profile.describe_desc = NULL;
     tools_set_profile(&profile);
     tools_set_errors_as_results(true);
 

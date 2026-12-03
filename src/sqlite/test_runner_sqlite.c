@@ -159,7 +159,8 @@ static bool verify_dual_channel_payload(const char *resp, int expected_id) {
            (strstr(resp, "\"resultType\":\"complete\"") != NULL) &&
            (strstr(resp, "\"content\":[") != NULL) &&
            (strstr(resp, "\"type\":\"text\"") != NULL) &&
-           (strstr(resp, "\"structuredContent\":") != NULL);
+           (strstr(resp, "\"structuredContent\":{") != NULL) &&  /* an object, valid in both versions */
+           (strstr(resp, "\"rows\":{\"rows\":") == NULL);        /* rows are wrapped exactly once */
 }
 
 int main(int argc, char **argv) {

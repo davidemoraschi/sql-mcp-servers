@@ -1,6 +1,6 @@
 # Optimization plan
 
-Suggestions from the repo review, sorted from most to least impactful. Nothing here has been applied yet. Each item says what to change, why it matters, and how to check it.
+Suggestions from the repo review, sorted from most to least impactful. Each item says what to change, why it matters, and how to check it. Items 1–9 are done and item 10 was skipped; each item's status line says what was done and what is still untested.
 
 Impact ranking is judgment, not measurement. Build and test each change before merging.
 
@@ -18,7 +18,7 @@ Impact ranking is judgment, not measurement. Build and test each change before m
 
 ## 2. One source of truth for the build file lists
 
-**Status: done, not yet built.** `CMakeLists.txt` is the only source list. `build.sh`, `build.bat` and `Makefile` are thin wrappers that run CMake and copy the binaries to `bin/` (or the repo root for `make`). Verify with a clean build on each platform, and check that CI still finds `bin/`.
+**Status: done.** `CMakeLists.txt` is the only source list. `build.sh`, `build.bat` and `Makefile` are thin wrappers that run CMake and copy the binaries to `bin/` (or the repo root for `make`). The source lists match the old scripts binary for binary, and CI builds on Linux and Windows. Follow-ups: `build.bat` now fails if no executable is copied and also handles single-config generators, `.gitignore` covers the binaries `make` copies to the root, and the duplicated Windows Postgres test step was removed. The GCC warnings the first Linux build reported (misleading indentation, one format truncation in `aws_sso.c`) are fixed.
 
 **Impact: high.** The same source lists are written out four times, in `build.sh`, `Makefile`, `CMakeLists.txt` and `build.bat`. They have already drifted: `build.bat` line 88 compiles the root `src\test_runner_postgres.c`, while the other scripts use `src/postgres/`.
 
@@ -37,6 +37,8 @@ Impact ranking is judgment, not measurement. Build and test each change before m
 
 ## 4. Back off polling in the Athena query loop
 
+**Status: done, not yet tested against a live account.** Athena (`wait_query` in `src/athena/db_athena.c`) and Snowflake (`sq_execute` in `src/snowflake/sf_query.c`) both start at 250 ms and double up to 5 s (`ATHENA_POLL_INITIAL_MS`/`ATHENA_POLL_MAX_MS`, `SF_POLL_INITIAL_MS`/`SF_POLL_MAX_MS`). Athena's timeout is now a clock deadline instead of a poll count. For a 60-second query this is about 17 `GetQueryExecution` calls instead of 120. A query that finishes just after a poll can return up to 5 s later than before. On timeout the Athena query is still not cancelled (`StopQueryExecution`); that is unchanged.
+
 **Impact: medium.** Polling at a fixed interval adds latency to short queries and sends extra API calls on long ones, which can hit throttling limits.
 
 - **Where:** `sleep_half()` and `wait_query()` in `src/athena/db_athena.c`.
@@ -45,12 +47,16 @@ Impact ranking is judgment, not measurement. Build and test each change before m
 
 ## 5. Split the densely written Athena code
 
+**Status: done (reformat only).** All nine files in `src/athena/` were reformatted with `clang-format` (4-space indent, 120 columns, string literals and comments untouched). With all whitespace removed, every file is identical to the original, so only layout changed. Long functions were not split; that is a refactor for a separate commit. Files over about 550 lines are now split by topic: `src/snowflake/sf_query.c` became `sf_query.c` (session and query execution) and `sf_fetch.c` (partitions, chunks and pages), sharing helpers through `include/sf_query_internal.h`.
+
 **Impact: medium.** Some lines are over 1,000 characters. `src/athena/main_athena.c` puts its whole `main` on one line. `src/athena/aws_sso.c` and `src/athena/db_athena.c` pack several functions per line. This goes against the line budget in CLAUDE.md, makes code review hard and hides bugs.
 
 - **Change:** reformat these files into one statement per line, and split long functions. No logic changes in the same commit.
 - **Check:** diff the compiled binary's behaviour with the existing test runner. Reformatting alone should give an identical test result.
 
 ## 6. Move shared helpers into `src/shared/`
+
+**Status: done, escaper not yet tested on control characters.** `src/shared/mcp_env.c` (`include/mcp_env.h`) provides `mcp_env_str`, `mcp_env_str_or`, `mcp_env_int` and `mcp_env_readonly`, used by the Athena, BigQuery, Postgres and Snowflake entry points. SQLite's `main.c` keeps raw `getenv`, because it treats an empty `SQLITE_BUSY_TIMEOUT_MS` as 0. Postgres and Snowflake now accept `READ_ONLY` as well as `READONLY`, like the other two. JSON escaping has one implementation, `json_escape_into` in `src/shared/json_rpc.c`, with `json_escape_string` for an allocated copy. `sf_buf_json_escaped` uses it too. This fixes a bug: the old `rdbms_tools.c` escaper left control characters other than `\n`, `\r` and `\t` unescaped, which produced invalid JSON.
 
 **Impact: medium-low.** The same helpers exist in several places:
 
@@ -62,27 +68,35 @@ Impact ranking is judgment, not measurement. Build and test each change before m
 
 ## 7. Remove unused functions and declarations
 
+**Status: done.** Removed `athena_catalog`, `athena_is_read_only` and `sf_format_result`, with their declarations.
+
 **Impact: low-medium.** Unused code is harmless at runtime but confuses readers.
 
-- **Candidates:** `athena_database`, `athena_catalog` and `athena_is_read_only` (`include/athena_internal.h`, `src/athena/db_athena.c` line 31), and `sf_format_result` (`src/snowflake/db_snowflake_core.c` line 154, declared in `include/db_snowflake_internal.h`).
-- **Caveat:** these were found by a text search, not a compiler. Confirm with `-Wunused-function` before deleting.
+- **Candidates:** `athena_catalog` and `athena_is_read_only` (`include/athena_internal.h`, `src/athena/db_athena.c`), and `sf_format_result` (`src/snowflake/db_snowflake_core.c`, declared in `include/db_snowflake_internal.h`).
+- **Correction:** `athena_database` was listed here too, but `src/athena/db_athena_schema.c` uses it, so it stays.
 - **Check:** the build passes with no new warnings.
 
 ## 8. Remove committed Visual Studio artifacts
 
-**Impact: low.** About 1 MB of binaries that no build uses.
+**Status: done.** `res/app.aps` and `res/postgres.aps` were removed from git with `git rm --cached` (local copies kept for the Visual Studio resource editor), and `*.aps` is now in `.gitignore`.
 
-- **Files:** `res/app.aps`, `res/postgres.aps`, `res/app.ico`. Check `res/app.rc` too: no build script references it.
-- **Change:** delete them with `git rm`. Keep the `.rc` files that the build scripts do reference.
+**Impact: low.** About 850 KB of Visual Studio cache files that no build uses.
+
+- **Files:** `res/app.aps` and `res/postgres.aps` only.
+- **Correction:** `res/app.ico` and `res/app.rc` must stay. They are Windows resource files: every per-server `.rc` includes `app.rc`, which embeds `app.ico` as the executable's icon.
 - **Check:** `build.bat` and `CMakeLists.txt` still find all the `.rc` files they use.
 
 ## 9. Tidy `.gitignore`
+
+**Status: done.** The UTF-16 filename line was removed, so `.gitignore` is plain ASCII text with LF endings and git diffs it as text. The `/call.cmd` and `/call.out` entries were removed. `/SnowflakeMCP.cpp` stays, because that file still exists in the repo root; delete the file first, then the line.
 
 **Impact: low.** Remove the stray line that looks like a pasted filename, and the leftover entries for `/SnowflakeMCP.cpp`, `/call.cmd` and `/call.out`.
 
 - **Check:** `git status` shows no new untracked files after the change.
 
 ## 10. Note the vendored SQLite version
+
+**Status: skipped.** Decided not to do this. The vendored amalgamation is SQLite 3.54.1 (`SQLITE_VERSION` in `include/sqlite3.h`).
 
 **Impact: low.** `src/sqlite/sqlite3.c` (9.8 MB) and `include/sqlite3.h` (710 KB) are vendored into git without a version note.
 

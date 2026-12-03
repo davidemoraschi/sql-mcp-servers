@@ -14,7 +14,7 @@ int main(void) {
 
     McpProfile profile = {
         "bigquery-mcp-server", "BigQuery",
-        "Check BigQuery API connectivity, current project, user, and location", false
+        "Check BigQuery API connectivity, current project, user, and location", false, NULL
     };
     tools_set_profile(&profile);
     tools_set_errors_as_results(true);

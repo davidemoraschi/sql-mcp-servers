@@ -3,11 +3,13 @@
  *
  * Covers: sf_db_init, sf_db_close, db_free_result, db_validate_identifier,
  *         db_execute_read, db_execute_write, db_backup, db_explain,
- *         db_describe_table, db_infer_relationships, db_list_tables,
+ *         db_infer_relationships, db_list_tables,
  *         db_check_health, db_generate_erd_plantuml
+ *         (db_describe_table lives in db_snowflake_describe.c)
  *
  * Also exposes the internal g_ready / g_read_only flags and formatting helpers
- * used by db_snowflake_transfer.c via db_snowflake_internal.h.
+ * used by db_snowflake_transfer.c and db_snowflake_describe.c via
+ * db_snowflake_internal.h.
  */
 
 #ifndef _CRT_SECURE_NO_WARNINGS
@@ -292,12 +294,6 @@ DbQueryResult db_explain(const char *sql_query) {
     DbQueryResult res = sf_run(sql); free(sql); return res;
 }
 
-DbQueryResult db_describe_table(const char *table_name) {
-    char sql[320];
-    if (!table_name || !db_validate_identifier(table_name) || strlen(table_name) > 256) return sf_fail("Invalid table identifier");
-    snprintf(sql, sizeof(sql), "DESCRIBE TABLE %s", table_name);
-    return sf_run(sql);
-}
 
 DbQueryResult db_infer_relationships(void) { return sf_run("SHOW IMPORTED KEYS IN SCHEMA"); }
 

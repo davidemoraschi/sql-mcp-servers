@@ -79,8 +79,13 @@ Tool responses must deliver dual-channel payloads satisfying both legacy and mod
 }
 ```
 
-* **MCP 2026-07-28 Rule**: `structuredContent` must be a **JSON Object** (`record`). Root-level arrays (`[...]`) are automatically wrapped inside `{"rows": [...]}` to ensure schema validation passes across all MCP clients (Amazon Q, Claude Code v2, Studio).
-* **MCP 2024-11-05 / 2025-11-25 Rule**: Legacy clients consume `content[].text` and ignore `structuredContent`.
+* **One shape for both protocol versions.** The server does not track which version a client negotiated, so every `tools/call` result uses a shape that is valid in both:
+  * **2025-11-25:** `structuredContent` is typed `{ [key: string]: unknown }`, so it must be a JSON object. `resultType` is not defined, but `Result` allows extra keys.
+  * **2026-07-28:** `structuredContent` may be any JSON value, and `resultType` is required (`"complete"` for a finished call).
+* **Row results** (a JSON array from the backend) are wrapped exactly once: `"structuredContent": {"rows": [...]}`.
+* **Object results** (`check_database_health`, `generate_erd`, `export_data`, `import_data` summaries) are passed through unchanged: `"structuredContent": {"status": ..., ...}`.
+* **Tool errors** return `"resultType": "complete"`, `"isError": true` and the message in `content[]`, with no `structuredContent`.
+* `content[]` holds a Markdown table. Both versions say a tool that returns structured content SHOULD also put the serialized JSON in a text block; this server sends the Markdown table instead, which is easier for a model to read.
 
 ---
 
@@ -97,7 +102,7 @@ To prevent re-introducing architectural or syntax bugs, the codebase adheres to 
 7. **AST Node Detachment & Memory Hygiene**: `json_rpc_parse_request` detaches `v_params` from the root JSON AST before calling `json_free(root)`, preventing use-after-free pointer errors.
 8. **Single-Line Response Formatting**: All raw newlines in Markdown strings must be escaped (`\n` -> `\n`) inside JSON responses to preserve line-delimited `stdio` framing.
 9. **Mandatory `inputSchema`**: All advertised tools in `tools/list` must include `inputSchema` definitions.
-10. **`structuredContent` Object Wrapping**: `structuredContent` must be serialized as a JSON Object (`{"rows": [...]}`) rather than a top-level JSON Array.
+10. **`structuredContent` Object Wrapping**: `structuredContent` must be serialized as a JSON Object (`{"rows": [...]}`) rather than a top-level JSON Array. Wrap row arrays exactly once (never `{"rows":{"rows":[...]}}`) and pass object results through unwrapped. The SQLite and PostgreSQL test runners reject the doubled form.
 
 ---
 

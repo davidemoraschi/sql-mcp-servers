@@ -29,6 +29,7 @@ int main(int argc, char **argv) {
     profile.db_label = "Snowflake";
     profile.health_desc = "Check Snowflake connectivity and report the current account, region, user, role, warehouse, database, schema and version";
     profile.has_backup = false;
+    profile.describe_desc = "Describe a Snowflake table: for every column returns ordinal, column_name, column_type, most_frequent_value, min_value, max_value, null_percentage, unique_count, num_values and is_unique. Accepts TABLE, SCHEMA.TABLE or DATABASE.SCHEMA.TABLE; scans the table, so it can take a while on large tables.";
     tools_set_profile(&profile);
     tools_set_errors_as_results(true);
 

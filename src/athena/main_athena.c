@@ -9,7 +9,7 @@ int main(void) {
     mcp_configure_stdio();
     fprintf(stderr, "[INFO] Starting AWS Athena MCP Server (SigV4 / AWS JSON API)...\n");
     McpProfile p = {"athena-mcp-server", "AWS Athena",
-                    "Check Athena API connectivity, catalog, database, workgroup, and region", false};
+                    "Check Athena API connectivity, catalog, database, workgroup, and region", false, NULL};
     tools_set_profile(&p);
     tools_set_errors_as_results(true);
     AthenaConfig c;

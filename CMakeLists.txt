@@ -66,6 +66,7 @@ if(BUILD_SNOWFLAKE)
         src/shared/mcp_env.c
         src/snowflake/db_snowflake_core.c
         src/snowflake/db_snowflake_transfer.c
+        src/snowflake/db_snowflake_describe.c
         src/snowflake/sf_query.c
         src/snowflake/sf_fetch.c
         src/snowflake/sf_auth.c
