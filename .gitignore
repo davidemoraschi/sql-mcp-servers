@@ -30,6 +30,7 @@ compile_commands.json
 *.vcxproj.user
 *.suo
 *.user
+*.aps
 .vscode/
 .idea/
 
@@ -40,5 +41,4 @@ compile_commands.json
 .amazonq/
 *.csv
 /SnowflakeMCP.cpp
-/call.cmd
-/call.out
+/doc/SnowflakeMCP.cpp
