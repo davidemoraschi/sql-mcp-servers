@@ -23,6 +23,7 @@ add_executable(sqlite-mcp-server
     src/shared/mcp_loop.c
     src/shared/json_rpc.c
     src/shared/rdbms_tools.c
+    src/shared/mcp_env.c
     src/sqlite/db_sqlite_core.c
     src/sqlite/db_sqlite_transfer.c
     src/sqlite/sqlite3.c
@@ -62,6 +63,7 @@ if(BUILD_SNOWFLAKE)
         src/shared/mcp_loop.c
         src/shared/json_rpc.c
         src/shared/rdbms_tools.c
+        src/shared/mcp_env.c
         src/snowflake/db_snowflake_core.c
         src/snowflake/db_snowflake_transfer.c
         src/snowflake/sf_query.c
@@ -105,6 +107,7 @@ if(BUILD_BIGQUERY)
         src/shared/mcp_loop.c
         src/shared/json_rpc.c
         src/shared/rdbms_tools.c
+        src/shared/mcp_env.c
         src/snowflake/sf_buf.c
         src/snowflake/sf_http.c
     )
@@ -142,6 +145,7 @@ if(BUILD_ATHENA)
         src/shared/mcp_loop.c
         src/shared/json_rpc.c
         src/shared/rdbms_tools.c
+        src/shared/mcp_env.c
         src/snowflake/sf_buf.c
         src/snowflake/sf_http.c
     )
@@ -162,6 +166,7 @@ add_executable(postgres-mcp-server
     src/shared/mcp_loop.c
     src/shared/json_rpc.c
     src/shared/rdbms_tools.c
+    src/shared/mcp_env.c
     src/postgres/db_postgres.c
     src/postgres/db_postgres_transfer.c
     src/postgres/pg_md5.c

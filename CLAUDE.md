@@ -44,6 +44,8 @@ PGHOST=localhost PGPORT=5432 PGDATABASE=testdb PGUSER=postgres PGPASSWORD=postgr
 - `src/shared/mcp_loop.c`: reads one JSON-RPC message per line from stdin and dispatches by method (`initialize`, `server/discover`, `tools/list`, `tools/call`, `ping`).
 - `src/shared/json_rpc.c`: the project's own JSON parser and serializer. There is no JSON library.
 - `src/shared/rdbms_tools.c`: the tool catalogue (JSON schemas, written as string literals) and the `tools/call` handlers. It calls the backend through the `db_*` API declared in `include/db_sqlite.h`.
+- `src/shared/mcp_env.c`: environment readers used by the `main_*.c` files (`mcp_env_str`, `mcp_env_str_or`, `mcp_env_int`, `mcp_env_readonly`).
+- JSON string escaping has one implementation, `json_escape_into` in `json_rpc.c`. Use `json_escape_string` for an allocated copy, or `sf_buf_json_escaped` to append to an `SfBuf`.
 
 **Backend contract.** `rdbms_tools.c` calls SQLite-shaped `db_*` functions (`db_execute_read`, `db_execute_write`, `db_explain`, `db_describe_table`, `db_export_data`, `db_import_data`, `db_check_health`, `db_backup`, and others). Every backend implements the same symbols: SQLite in `src/sqlite/db_sqlite_core.c`, PostgreSQL in `src/postgres/db_postgres.c`, Snowflake in `src/snowflake/db_snowflake_core.c`, BigQuery in `src/bigquery/db_bigquery.c`, Athena in `src/athena/db_athena.c`. Each `main_*.c` does the same sequence:
 

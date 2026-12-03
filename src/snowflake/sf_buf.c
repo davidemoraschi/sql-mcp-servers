@@ -11,18 +11,25 @@
 #include <string.h>
 #include <stdarg.h>
 #include "sf_buf.h"
+#include "json_rpc.h"
 
-void sf_buf_add(SfBuf *b, const char *s, size_t n) {
-    if (b->oom) return;
+/* Make room for n more bytes plus the NUL. False (and oom set) on failure. */
+static bool sf_buf_reserve(SfBuf *b, size_t n) {
+    if (b->oom) return false;
     if (b->len + n + 1 > b->cap) {
         size_t nc = b->cap ? b->cap : 256;
         char *np;
         while (b->len + n + 1 > nc) nc *= 2;
         np = (char *)realloc(b->p, nc);
-        if (!np) { b->oom = true; return; }
+        if (!np) { b->oom = true; return false; }
         b->p = np;
         b->cap = nc;
     }
+    return true;
+}
+
+void sf_buf_add(SfBuf *b, const char *s, size_t n) {
+    if (!sf_buf_reserve(b, n)) return;
     memcpy(b->p + b->len, s, n);
     b->len += n;
     b->p[b->len] = '\0';
@@ -57,25 +64,12 @@ void sf_buf_printf(SfBuf *b, const char *fmt, ...) {
     va_end(ap2);
 }
 
+/* Escaping rules live in json_rpc.c (json_escape_into), shared with every server. */
 void sf_buf_json_escaped(SfBuf *b, const char *s) {
-    static const char hex[] = "0123456789abcdef";
-    const char *run = s;
-    for (; *s; s++) {
-        unsigned char c = (unsigned char)*s;
-        if (c >= 0x20 && c != '"' && c != '\\') continue;
-        if (s > run) sf_buf_add(b, run, (size_t)(s - run));
-        run = s + 1;
-        if (c == '"') sf_buf_str(b, "\\\"");
-        else if (c == '\\') sf_buf_str(b, "\\\\");
-        else if (c == '\n') sf_buf_str(b, "\\n");
-        else if (c == '\r') sf_buf_str(b, "\\r");
-        else if (c == '\t') sf_buf_str(b, "\\t");
-        else {
-            char u[7] = {'\\', 'u', '0', '0', hex[(c >> 4) & 0xF], hex[c & 0xF], '\0'};
-            sf_buf_str(b, u);
-        }
-    }
-    if (s > run) sf_buf_add(b, run, (size_t)(s - run));
+    size_t n = json_escaped_length(s);
+    if (n == 0 || !sf_buf_reserve(b, n)) return;
+    json_escape_into(b->p + b->len, s);
+    b->len += n;
 }
 
 char *sf_buf_take(SfBuf *b) {

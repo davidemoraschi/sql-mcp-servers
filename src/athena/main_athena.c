@@ -1,28 +1,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
 #include "db_athena.h"
 #include "rdbms_tools.h"
 #include "mcp_loop.h"
-static const char *envv(const char *n) {
-    const char *v = getenv(n);
-    return v && *v ? v : NULL;
-}
-static int envi(const char *n, int d) {
-    const char *v = envv(n);
-    return v ? atoi(v) : d;
-}
-static bool readonly(void) {
-    const char *v = envv("ATHENA_ACCESS_MODE");
-    char b[32];
-    size_t i = 0;
-    if (!v || strlen(v) >= sizeof(b)) return false;
-    for (; v[i]; i++)
-        b[i] = (char)toupper((unsigned char)v[i]);
-    b[i] = 0;
-    return !strcmp(b, "READONLY") || !strcmp(b, "READ_ONLY");
-}
+#include "mcp_env.h"
 int main(void) {
     mcp_configure_stdio();
     fprintf(stderr, "[INFO] Starting AWS Athena MCP Server (SigV4 / AWS JSON API)...\n");
@@ -32,16 +14,16 @@ int main(void) {
     tools_set_errors_as_results(true);
     AthenaConfig c;
     memset(&c, 0, sizeof(c));
-    c.region = envv("ATHENA_REGION");
-    if (!c.region) c.region = envv("AWS_REGION");
-    if (!c.region) c.region = envv("AWS_DEFAULT_REGION");
-    c.database = envv("ATHENA_DATABASE");
-    c.catalog = envv("ATHENA_CATALOG");
-    c.workgroup = envv("ATHENA_WORKGROUP");
-    c.output_location = envv("ATHENA_OUTPUT_LOCATION");
-    c.profile = envv("AWS_PROFILE");
-    c.read_only = readonly();
-    c.timeout_seconds = envi("ATHENA_TIMEOUT_SECONDS", 300);
+    c.region = mcp_env_str("ATHENA_REGION");
+    if (!c.region) c.region = mcp_env_str("AWS_REGION");
+    if (!c.region) c.region = mcp_env_str("AWS_DEFAULT_REGION");
+    c.database = mcp_env_str("ATHENA_DATABASE");
+    c.catalog = mcp_env_str("ATHENA_CATALOG");
+    c.workgroup = mcp_env_str("ATHENA_WORKGROUP");
+    c.output_location = mcp_env_str("ATHENA_OUTPUT_LOCATION");
+    c.profile = mcp_env_str("AWS_PROFILE");
+    c.read_only = mcp_env_readonly("ATHENA_ACCESS_MODE");
+    c.timeout_seconds = mcp_env_int("ATHENA_TIMEOUT_SECONDS", 300);
     char err[1024];
     if (!athena_db_init(&c, err, sizeof(err))) {
         fprintf(stderr, "[FATAL] Athena configuration error: %s\n", err);

@@ -21,7 +21,6 @@ extern bool g_read_only;
 char       *sf_safe_strdup(const char *s);
 DbQueryResult sf_fail(const char *msg);
 DbQueryResult sf_run(const char *sql);
-DbQueryResult sf_format_result(const SfQueryResult *q);
 
 /* Result-set accessors */
 void          sf_md_cell(SfBuf *b, const char *s);

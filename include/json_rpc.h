@@ -67,6 +67,15 @@ double json_number_value(const JsonValue *val);
 bool json_rpc_parse_request(const char *input, JsonRpcRequest *req);
 void json_rpc_free_request(JsonRpcRequest *req);
 
+/*
+ * JSON string escaping (no surrounding quotes). '"', '\\', '\n', '\r' and '\t'
+ * use their short escapes, other control characters become \u00xx, and
+ * everything else (UTF-8 included) passes through. A NULL input is "".
+ */
+size_t json_escaped_length(const char *s);          /* excluding the NUL     */
+void json_escape_into(char *dst, const char *s);    /* dst: length + 1 bytes */
+char *json_escape_string(const char *s);            /* malloc'd; NULL on OOM */
+
 void json_rpc_send_result(const char *id, const char *result_json);
 void json_rpc_send_error(const char *id, int code, const char *message, const char *data_json);
 

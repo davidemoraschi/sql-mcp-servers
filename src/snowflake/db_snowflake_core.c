@@ -151,45 +151,6 @@ size_t sf_col_count(const SfQueryResult *q) {
     return (q->rowtype && q->rowtype->type == JSON_ARRAY) ? q->rowtype->u.array.count : 0;
 }
 
-DbQueryResult sf_format_result(const SfQueryResult *q) {
-    DbQueryResult res; memset(&res, 0, sizeof(res));
-    SfBuf md = {NULL,0,0,false}, js = {NULL,0,0,false};
-    size_t cols = sf_col_count(q), rows = sf_row_count(q), shown = rows;
-    char num[40];
-
-    sf_buf_str(&md, "|");
-    for (size_t c = 0; c < cols; c++) { sf_buf_str(&md, " "); sf_md_cell(&md, sf_column_name(q, c)); sf_buf_str(&md, " |"); }
-    sf_buf_str(&md, "\n|");
-    for (size_t c = 0; c < cols; c++) sf_buf_str(&md, "---|");
-
-    sf_buf_str(&js, "[");
-    for (size_t r = 0; r < shown; r++) {
-        bool is_null; const char *t;
-        sf_buf_str(&md, "\n|");
-        sf_buf_str(&js, r ? ",{" : "{");
-        for (size_t c = 0; c < cols; c++) {
-            t = sf_cell_text(sf_rowset_cell(q, r, c), num, sizeof(num), &is_null);
-            sf_buf_str(&md, " "); sf_md_cell(&md, t); sf_buf_str(&md, " |");
-            sf_buf_str(&js, c ? ",\"" : "\""); sf_buf_json_escaped(&js, sf_column_name(q, c));
-            if (is_null) sf_buf_str(&js, "\":null");
-            else { sf_buf_str(&js, "\":\""); sf_buf_json_escaped(&js, t); sf_buf_str(&js, "\""); }
-        }
-        sf_buf_str(&js, "}");
-    }
-    sf_buf_str(&js, "]");
-    if (rows > shown || q->more_chunks)
-        sf_buf_printf(&md, "\n\n(Result truncated: showing %lu of %lu%s rows.)",
-                      (unsigned long)shown, (unsigned long)rows, q->more_chunks ? "+" : "");
-
-    res.markdown_table = sf_buf_take(&md); res.json_structured = sf_buf_take(&js);
-    if (!res.markdown_table || !res.json_structured) {
-        free(res.markdown_table); free(res.json_structured);
-        res.markdown_table = res.json_structured = NULL;
-        res.error_message = sf_safe_strdup("Out of memory"); return res;
-    }
-    res.success = true; res.rows_affected = (int)shown; return res;
-}
-
 DbQueryResult sf_run(const char *sql) {
     if (!g_ready) return sf_fail("Snowflake connection not configured");
     SfQueryResult q = sf_session_query(sql);

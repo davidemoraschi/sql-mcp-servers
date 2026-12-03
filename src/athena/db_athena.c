@@ -55,12 +55,6 @@ void db_free_result(DbQueryResult *r) {
 const char *athena_database(void) {
     return g.database;
 }
-const char *athena_catalog(void) {
-    return g.catalog;
-}
-bool athena_is_read_only(void) {
-    return g.readonly;
-}
 bool db_validate_identifier(const char *s) {
     int parts = 0;
     if (!s || !*s) return false;

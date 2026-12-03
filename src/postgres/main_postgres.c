@@ -19,25 +19,7 @@
 #include "db_postgres.h"
 #include "rdbms_tools.h"
 #include "mcp_loop.h"
-
-static const char *env_or(const char *name, const char *fallback) {
-    const char *v = getenv(name);
-    return (v && v[0]) ? v : fallback;
-}
-
-static int env_int(const char *name, int fallback) {
-    const char *v = getenv(name);
-    return (v && v[0]) ? atoi(v) : fallback;
-}
-
-static bool iequals(const char *a, const char *b) {
-    for (; *a && *b; a++, b++) {
-        char x = *a >= 'a' && *a <= 'z' ? (char)(*a - 32) : *a;
-        char y = *b >= 'a' && *b <= 'z' ? (char)(*b - 32) : *b;
-        if (x != y) return false;
-    }
-    return *a == *b;
-}
+#include "mcp_env.h"
 
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
@@ -53,21 +35,20 @@ int main(int argc, char **argv) {
     tools_set_profile(&profile);
     tools_set_errors_as_results(true);
 
-    const char *mode = getenv("PG_ACCESS_MODE");
-    bool read_only = mode && iequals(mode, "READONLY");
+    bool read_only = mcp_env_readonly("PG_ACCESS_MODE");
 
     /* Accept both standard libpq names (PGHOST etc.) and PG_* prefixed names.
        Standard names take priority when both are set. */
     PgConfig cfg;
     memset(&cfg, 0, sizeof(cfg));
-    cfg.host                    = env_or("PGHOST",            env_or("PG_HOST",     "localhost"));
-    cfg.port                    = env_or("PGPORT",            env_or("PG_PORT",     "5432"));
-    cfg.dbname                  = env_or("PGDATABASE",        env_or("PG_DATABASE", "postgres"));
-    cfg.user                    = env_or("PGUSER",            env_or("PG_USER",     "postgres"));
-    cfg.password                = env_or("PGPASSWORD",        env_or("PG_PASSWORD", NULL));
-    cfg.sslmode                 = env_or("PGSSLMODE",         env_or("PG_SSLMODE",  "prefer"));
-    cfg.connect_timeout_seconds = env_int("PGCONNECT_TIMEOUT",env_int("PG_CONNECT_TIMEOUT", 10));
-    cfg.query_timeout_seconds   = env_int("PG_QUERY_TIMEOUT", 300);
+    cfg.host                    = mcp_env_str_or("PGHOST",            mcp_env_str_or("PG_HOST",     "localhost"));
+    cfg.port                    = mcp_env_str_or("PGPORT",            mcp_env_str_or("PG_PORT",     "5432"));
+    cfg.dbname                  = mcp_env_str_or("PGDATABASE",        mcp_env_str_or("PG_DATABASE", "postgres"));
+    cfg.user                    = mcp_env_str_or("PGUSER",            mcp_env_str_or("PG_USER",     "postgres"));
+    cfg.password                = mcp_env_str_or("PGPASSWORD",        mcp_env_str_or("PG_PASSWORD", NULL));
+    cfg.sslmode                 = mcp_env_str_or("PGSSLMODE",         mcp_env_str_or("PG_SSLMODE",  "prefer"));
+    cfg.connect_timeout_seconds = mcp_env_int("PGCONNECT_TIMEOUT",mcp_env_int("PG_CONNECT_TIMEOUT", 10));
+    cfg.query_timeout_seconds   = mcp_env_int("PG_QUERY_TIMEOUT", 300);
     cfg.read_only               = read_only;
 
     char err[512];
