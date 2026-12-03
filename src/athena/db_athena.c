@@ -112,11 +112,16 @@ static JsonValue *call(const char *operation, const char *body, char *err, size_
     return root;
 }
 
-static void sleep_half(void) {
+/* Poll backoff for GetQueryExecution: start short so quick queries return
+ * fast, then double up to a cap so long ones send fewer API calls. */
+#define ATHENA_POLL_INITIAL_MS 250
+#define ATHENA_POLL_MAX_MS 5000
+
+static void sleep_ms(int ms) {
 #ifdef _WIN32
-    Sleep(500);
+    Sleep((DWORD)ms);
 #else
-    struct timespec t = {0, 500000000L};
+    struct timespec t = {ms / 1000, (long)(ms % 1000) * 1000000L};
     nanosleep(&t, NULL);
 #endif
 }
@@ -167,7 +172,9 @@ static char *start_query(const char *sql, char *err, size_t cap) {
 static bool wait_query(const char *id, char *err, size_t cap) {
     char body[512];
     snprintf(body, sizeof(body), "{\"QueryExecutionId\":\"%s\"}", id);
-    for (int i = 0; i < g.timeout * 2; i++) {
+    time_t deadline = time(NULL) + g.timeout;
+    int poll_ms = ATHENA_POLL_INITIAL_MS;
+    for (;;) {
         JsonValue *root = call("GetQueryExecution", body, err, cap);
         if (!root) return false;
         const JsonValue *q = json_object_get(root, "QueryExecution"), *st = json_object_get(q, "Status");
@@ -183,7 +190,11 @@ static bool wait_query(const char *id, char *err, size_t cap) {
             return false;
         }
         json_free(root);
-        sleep_half();
+        time_t now = time(NULL);
+        if (now >= deadline) break;
+        long left_ms = (long)(deadline - now) * 1000L;
+        sleep_ms(poll_ms < left_ms ? poll_ms : (int)left_ms);
+        poll_ms = poll_ms * 2 > ATHENA_POLL_MAX_MS ? ATHENA_POLL_MAX_MS : poll_ms * 2;
     }
     snprintf(err, cap, "Athena query timed out after %d seconds", g.timeout);
     return false;

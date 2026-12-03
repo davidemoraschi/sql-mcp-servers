@@ -24,6 +24,7 @@
   #include <windows.h>
 #endif
 #include "sf_query.h"
+#include "sf_query_internal.h"
 #include "sf_auth.h"
 #include "sf_buf.h"
 #include "sf_http.h"
@@ -34,7 +35,6 @@
  * fast, then double up to a cap so long ones send fewer requests. */
 #define SF_POLL_INITIAL_MS   250
 #define SF_POLL_MAX_MS       5000
-#define SF_REQ_TIMEOUT_MS    60000
 
 typedef struct {
     bool configured;
@@ -47,6 +47,9 @@ typedef struct {
 } SfSession;
 
 static SfSession g;
+
+const char *sq_session_host(void) { return g.host; }
+bool sq_session_has_token(void) { return g.token != NULL; }
 
 /* ---------- helpers ---------- */
 
@@ -70,7 +73,7 @@ static void sq_wipe_free(char **s) {
     }
 }
 
-static void sq_set_error(SfQueryResult *res, const char *fmt, ...) {
+void sq_set_error(SfQueryResult *res, const char *fmt, ...) {
     char buf[1024];
     va_list ap;
     va_start(ap, fmt);
@@ -182,8 +185,8 @@ static bool sq_in_progress(const JsonValue *root) {
     return sq_code_is(root, "333333") || sq_code_is(root, "333334");
 }
 
-static bool sq_do_request(const char *method, const char *path, const char *body,
-                          SfHttpResponse *http, SfQueryResult *res) {
+bool sq_do_request(const char *method, const char *path, const char *body,
+                   SfHttpResponse *http, SfQueryResult *res) {
     char *auth;
     size_t auth_size;
     SfHttpRequest rq;
@@ -231,7 +234,7 @@ static char *sq_build_body(const char *sql) {
 
 /* Parse rel="next" and rel="last" from a Link header value.
    Fills next_url (up to next_size bytes) and sets *is_last. */
-static void sq_parse_link(const char *link, char *next_url, size_t next_size, bool *is_last) {
+void sq_parse_link(const char *link, char *next_url, size_t next_size, bool *is_last) {
     *is_last = false;
     next_url[0] = '\0';
     if (!link) return;
@@ -448,114 +451,5 @@ SfQueryResult sf_session_query(const char *sql) {
         sq_wipe_free(&g.token);        /* session expired: sign in again, retry once */
     }
     sq_set_error(&res, "Snowflake session expired and could not be renewed");
-    return res;
-}
-
-SfQueryResult sf_session_fetch_partition(const char *statement_handle, int partition) {
-    SfQueryResult res;
-    SfHttpResponse http;
-    char path[256];
-    const char *p;
-    memset(&res, 0, sizeof(res));
-    memset(&http, 0, sizeof(http));
-    if (!g.token) { sq_set_error(&res, "No active session"); return res; }
-    /* Validate handle: alphanumeric, hyphens, underscores only */
-    for (p = statement_handle; *p; p++) {
-        if (!isalnum((unsigned char)*p) && *p != '-' && *p != '_') {
-            sq_set_error(&res, "Invalid statement handle"); return res;
-        }
-    }
-    snprintf(path, sizeof(path), "/api/v2/statements/%s?partition=%d", statement_handle, partition);
-    if (!sq_do_request("GET", path, NULL, &http, &res)) return res;
-    res.root = json_parse(http.body);
-    sf_http_free_response(&http);
-    if (!res.root || res.root->type != JSON_OBJECT) {
-        sq_set_error(&res, "Unreadable partition response"); return res;
-    }
-    /* Partition responses: {"data": [[row], [row], ...]} */
-    res.rowset = json_object_get(res.root, "data");
-    if (!res.rowset) {
-        sq_set_error(&res, "No data in partition response"); return res;
-    }
-    res.success = true;
-    return res;
-}
-
-SfQueryResult sf_session_fetch_chunk(const char *url, const JsonValue *chunk_headers) {
-    SfQueryResult res;
-    SfHttpResponse http;
-    SfBuf headers = {NULL, 0, 0, false}, endpoint = {NULL, 0, 0, false}, body = {NULL, 0, 0, false};
-    const char *end;
-    memset(&res, 0, sizeof(res));
-    memset(&http, 0, sizeof(http));
-    if (!url || !*url) {
-        sq_set_error(&res, "Invalid Snowflake result chunk URL"); return res;
-    }
-    if (url[0] == '/') {
-        sf_buf_printf(&endpoint, "https://%s%s", g.host, url);
-        url = endpoint.p;
-    }
-    if (!url || (strncmp(url, "https://", 8) != 0 && strncmp(url, "http://", 7) != 0)) {
-        sf_buf_free(&endpoint);
-        sq_set_error(&res, "Invalid Snowflake result chunk URL"); return res;
-    }
-    if (chunk_headers && chunk_headers->type == JSON_OBJECT) {
-        for (size_t i = 0; i < chunk_headers->u.object.count; i++) {
-            const char *name = chunk_headers->u.object.keys[i];
-            const char *value = json_string_value(chunk_headers->u.object.values[i]);
-            if (name && value) sf_buf_printf(&headers, "%s: %s\r\n", name, value);
-        }
-    }
-    if (headers.oom || !sf_http_get_url(url, headers.p, true, SF_REQ_TIMEOUT_MS, &http)) {
-        sq_set_error(&res, "Snowflake result chunk request failed: %s", http.error ? http.error : "transport error");
-        sf_http_free_response(&http); sf_buf_free(&headers); sf_buf_free(&endpoint); return res;
-    }
-    sf_buf_free(&headers); sf_buf_free(&endpoint);
-    if (http.status < 200 || http.status >= 300) {
-        sq_set_error(&res, "Snowflake result chunk returned HTTP status %d", http.status);
-        sf_http_free_response(&http); return res;
-    }
-    /* Session chunks are comma-separated row arrays, not a complete JSON array. */
-    end = http.body ? http.body + strlen(http.body) : NULL;
-    while (end && end > http.body && (isspace((unsigned char)end[-1]) || end[-1] == ',')) end--;
-    sf_buf_str(&body, "[");
-    if (end) sf_buf_add(&body, http.body, (size_t)(end - http.body));
-    sf_buf_str(&body, "]");
-    sf_http_free_response(&http);
-    res.root = json_parse(body.p ? body.p : "[]");
-    sf_buf_free(&body);
-    if (!res.root || res.root->type != JSON_ARRAY) {
-        sq_set_error(&res, "Unreadable Snowflake result chunk"); return res;
-    }
-    res.rowset = res.root;
-    res.success = true;
-    return res;
-}
-
-SfQueryResult sf_session_fetch_page(const char *path_and_query) {
-    SfQueryResult res;
-    SfHttpResponse http;
-    memset(&res, 0, sizeof(res));
-    memset(&http, 0, sizeof(http));
-    if (!g.token) { sq_set_error(&res, "No active session"); return res; }
-    if (!path_and_query || path_and_query[0] != '/') {
-        sq_set_error(&res, "Invalid page URL"); return res;
-    }
-    if (!sq_do_request("GET", path_and_query, NULL, &http, &res)) return res;
-    sq_parse_link(http.link_header,
-                  res.next_page_url, sizeof(res.next_page_url),
-                  &res.is_last_page);
-    res.root = json_parse(http.body);
-    sf_http_free_response(&http);
-    if (!res.root || res.root->type != JSON_OBJECT) {
-        sq_set_error(&res, "Unreadable page response"); return res;
-    }
-    /* v1 page response: same envelope as initial query */
-    const JsonValue *data = json_object_get(res.root, "data");
-    res.rowset = json_object_get(data, "rowset");
-    if (!res.rowset && data && data->type == JSON_ARRAY) res.rowset = data;
-    if (!res.rowset) { sq_set_error(&res, "No rowset in page response"); return res; }
-    res.more_chunks = (res.next_page_url[0] != '\0');
-    res.success = true;
     return res;
 }
