@@ -35,7 +35,7 @@ static void parse_delimited_line(char *tmp, char delim, char **vals, int col_cou
 }
 
 /* Write one JSON array of row-arrays to file. Returns number of rows written. */
-static long write_rowset(FILE *f, const JsonValue *rowset, size_t cols,
+static long write_rowset(FILE *f, const SfQueryResult *meta, const JsonValue *rowset, size_t cols,
                          char **col_names, bool is_json, char dc,
                          char *num, long rows_so_far) {
     if (!rowset || rowset->type != JSON_ARRAY) return 0;
@@ -48,8 +48,8 @@ static long write_rowset(FILE *f, const JsonValue *rowset, size_t cols,
             if (rows_so_far + (long)r > 0) fputs(",", f);
             fputs("{", f);
             for (size_t c = 0; c < cols; c++) {
-                const char *t = sf_cell_text(c < row->u.array.count ? row->u.array.items[c] : NULL,
-                                             num, 40, &is_null);
+                const char *t = sf_cell_value(meta, c, c < row->u.array.count ? row->u.array.items[c] : NULL,
+                                             num, SF_CELL_BUF, &is_null);
                 if (c > 0) fputs(",", f);
                 fprintf(f, "\"%s\":", col_names ? col_names[c] : "col");
                 if (is_null) fputs("null", f); else fprintf(f, "\"%s\"", t);
@@ -58,8 +58,8 @@ static long write_rowset(FILE *f, const JsonValue *rowset, size_t cols,
         } else {
             for (size_t c = 0; c < cols; c++) {
                 if (c > 0) fputc(dc, f);
-                const char *t = sf_cell_text(c < row->u.array.count ? row->u.array.items[c] : NULL,
-                                             num, 40, &is_null);
+                const char *t = sf_cell_value(meta, c, c < row->u.array.count ? row->u.array.items[c] : NULL,
+                                             num, SF_CELL_BUF, &is_null);
                 if (!is_null) fputs(t, f);
             }
             fputc('\n', f);
@@ -106,7 +106,7 @@ DbQueryResult db_export_data(const char *target, const char *destination_path, c
     }
 
     bool is_json = strcmp(fmt, "json") == 0;
-    char num[40];
+    char num[SF_CELL_BUF];
     long rw = 0;
 
     if (is_json) fputs("[", f);
@@ -116,7 +116,7 @@ DbQueryResult db_export_data(const char *target, const char *destination_path, c
     }
 
     /* Partition 0: inline rowset */
-    rw += write_rowset(f, q.rowset, cols, col_names, is_json, dc, num, rw);
+    rw += write_rowset(f, &q, q.rowset, cols, col_names, is_json, dc, num, rw);
 
     /* Additional pages/partitions */
     if (q.more_chunks) {
@@ -127,7 +127,7 @@ DbQueryResult db_export_data(const char *target, const char *destination_path, c
             while (cur_url[0]) {
                 SfQueryResult pq = sf_session_fetch_page(cur_url);
                 if (!pq.success) { sf_query_free(&pq); break; }
-                long written = write_rowset(f, pq.rowset, cols, col_names, is_json, dc, num, rw);
+                long written = write_rowset(f, &q, pq.rowset, cols, col_names, is_json, dc, num, rw);
                 rw += written;
                 snprintf(cur_url, sizeof(cur_url), "%s", pq.next_page_url);
                 bool last = pq.is_last_page;
@@ -140,7 +140,7 @@ DbQueryResult db_export_data(const char *target, const char *destination_path, c
             for (int p = 1; total == 0 || p < total; p++) {
                 SfQueryResult pq = sf_session_fetch_partition(q.statement_handle, p);
                 if (!pq.success) { sf_query_free(&pq); break; }
-                long written = write_rowset(f, pq.rowset, cols, col_names, is_json, dc, num, rw);
+                long written = write_rowset(f, &q, pq.rowset, cols, col_names, is_json, dc, num, rw);
                 rw += written;
                 sf_query_free(&pq);
                 if (written == 0) break;

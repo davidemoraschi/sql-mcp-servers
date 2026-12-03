@@ -53,13 +53,17 @@ static bool      g_ready     = false;
 /* Helpers                                                              */
 /* ------------------------------------------------------------------ */
 char *pg_strdup(const char *s) {
-    if (!s) return NULL; size_t n=strlen(s)+1; char *d=(char*)malloc(n); if (d) memcpy(d,s,n); return d;
+    if (!s) return NULL;
+    size_t n=strlen(s)+1; char *d=(char*)malloc(n);
+    if (d) memcpy(d,s,n);
+    return d;
 }
 DbQueryResult pg_fail(const char *msg) {
     DbQueryResult r; memset(&r,0,sizeof(r)); r.error_message=pg_strdup(msg); return r;
 }
 void db_free_result(DbQueryResult *res) {
-    if (!res) return; free(res->markdown_table); free(res->json_structured); free(res->error_message); memset(res,0,sizeof(DbQueryResult));
+    if (!res) return;
+    free(res->markdown_table); free(res->json_structured); free(res->error_message); memset(res,0,sizeof(DbQueryResult));
 }
 bool db_validate_identifier(const char *id) {
     if (!id||!*id) return false;
@@ -82,7 +86,8 @@ static bool pg_send_all(const void *buf, size_t len) {
 #else
         ssize_t n=send(g_sock,p,len,0);
 #endif
-        if (n<=0) return false; p+=n; len-=(size_t)n;
+        if (n<=0) return false;
+        p+=n; len-=(size_t)n;
     }
     return true;
 }
@@ -94,7 +99,8 @@ static bool pg_recv_all(void *buf, size_t len) {
 #else
         ssize_t n=recv(g_sock,p,len,0);
 #endif
-        if (n<=0) return false; p+=n; len-=(size_t)n;
+        if (n<=0) return false;
+        p+=n; len-=(size_t)n;
     }
     return true;
 }

@@ -14,8 +14,12 @@ static McpProfile g_profile = {
     "sqlite-mcp-server",
     "SQLite",
     "Check database integrity, foreign key consistency, and size",
-    true
+    true,
+    NULL
 };
+
+static const char k_default_describe_desc[] =
+    "Describe table schema, columns, data types, nullability, and primary keys";
 
 static bool g_errors_as_results = false;
 
@@ -53,7 +57,7 @@ void tools_handle_list(const char *id) {
         "{\"name\":\"write_query\",\"description\":\"Execute SQL modification queries (INSERT/UPDATE/DELETE/CREATE)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"sql\":{\"type\":\"string\",\"description\":\"SQL modification query to execute\"}},\"required\":[\"sql\"]},\"annotations\":{\"idempotentHint\":false}},"
         "%s"
         "{\"name\":\"explain_query\",\"description\":\"Inspect the query execution plan for a SQL query\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"sql\":{\"type\":\"string\",\"description\":\"SQL statement to evaluate\"}},\"required\":[\"sql\"]},\"annotations\":{\"readOnlyHint\":true}},"
-        "{\"name\":\"describe_table\",\"description\":\"Describe table schema, columns, data types, nullability, and primary keys\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"table_name\":{\"type\":\"string\",\"description\":\"Target relational table name\"}},\"required\":[\"table_name\"]},\"annotations\":{\"readOnlyHint\":true}},"
+        "{\"name\":\"describe_table\",\"description\":\"%s\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"table_name\":{\"type\":\"string\",\"description\":\"Target relational table name\"}},\"required\":[\"table_name\"]},\"annotations\":{\"readOnlyHint\":true}},"
         "{\"name\":\"infer_relationships\",\"description\":\"Infer primary and foreign key relationships across database tables\",\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false},\"annotations\":{\"readOnlyHint\":true}},"
         "{\"name\":\"generate_erd\",\"description\":\"Generate PlantUML ERD schema diagram of the database\",\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false},\"annotations\":{\"readOnlyHint\":true}},"
         "{\"name\":\"list_tables\",\"description\":\"List all database tables, views, and row counts\",\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false},\"annotations\":{\"readOnlyHint\":true}},"
@@ -81,38 +85,10 @@ void tools_handle_list(const char *id) {
         "\"required\":[\"source_path\",\"destination_table\"]},\"annotations\":{\"idempotentHint\":false}},"
         "{\"name\":\"check_database_health\",\"description\":\"%s\",\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false},\"annotations\":{\"readOnlyHint\":true}}"
         "]}",
-        g_profile.db_label, g_profile.has_backup ? backup_tool : "", g_profile.health_desc);
+        g_profile.db_label, g_profile.has_backup ? backup_tool : "",
+        g_profile.describe_desc ? g_profile.describe_desc : k_default_describe_desc,
+        g_profile.health_desc);
     json_rpc_send_result(id, list_json);
-}
-
-static char *json_escape_string(const char *input) {
-    if (!input) {
-        char *empty = (char *)malloc(1);
-        if (empty) empty[0] = '\0';
-        return empty;
-    }
-    size_t len = strlen(input);
-    size_t esc_len = 0;
-    for (size_t i = 0; i < len; i++) {
-        if (input[i] == '"' || input[i] == '\\') esc_len += 2;
-        else if (input[i] == '\n') esc_len += 2;
-        else if (input[i] == '\r') esc_len += 2;
-        else if (input[i] == '\t') esc_len += 2;
-        else esc_len += 1;
-    }
-    char *out = (char *)malloc(esc_len + 1);
-    if (!out) return NULL;
-    size_t pos = 0;
-    for (size_t i = 0; i < len; i++) {
-        if (input[i] == '"') { out[pos++] = '\\'; out[pos++] = '"'; }
-        else if (input[i] == '\\') { out[pos++] = '\\'; out[pos++] = '\\'; }
-        else if (input[i] == '\n') { out[pos++] = '\\'; out[pos++] = 'n'; }
-        else if (input[i] == '\r') { out[pos++] = '\\'; out[pos++] = 'r'; }
-        else if (input[i] == '\t') { out[pos++] = '\\'; out[pos++] = 't'; }
-        else { out[pos++] = input[i]; }
-    }
-    out[pos] = '\0';
-    return out;
 }
 
 static void send_tool_response(const char *id, DbQueryResult *res) {
@@ -147,23 +123,29 @@ static void send_tool_response(const char *id, DbQueryResult *res) {
     }
 
     char *esc_md = json_escape_string(res->markdown_table);
-    const char *struct_raw = (res->json_structured && res->json_structured[0]) ? res->json_structured : "[]";
+    const char *struct_raw = res->json_structured ? res->json_structured : "";
+    while (*struct_raw == ' ' || *struct_raw == '\t' || *struct_raw == '\r' || *struct_raw == '\n') struct_raw++;
+    if (!*struct_raw) struct_raw = "[]";
 
-    /* Guarantee structuredContent is a JSON Object (Record) per MCP 2026-07-28 spec */
+    /*
+     * structuredContent shape, identical for both protocol versions:
+     *   2025-11-25 requires a JSON object; 2026-07-28 accepts any JSON value.
+     *   A row array becomes {"rows":[...]}; an object result (health check,
+     *   ERD, export/import summary) is passed through as-is.
+     */
     char *rows_obj = NULL;
     if (struct_raw[0] == '[') {
-        size_t rlen = strlen(struct_raw) + 32;
+        size_t rlen = strlen(struct_raw) + 16;
         rows_obj = (char *)malloc(rlen);
-        if (rows_obj) {
-            snprintf(rows_obj, rlen, "{\"rows\":%s}", struct_raw);
-        }
+        if (rows_obj) snprintf(rows_obj, rlen, "{\"rows\":%s}", struct_raw);
     }
 
-    const char *struct_json = rows_obj ? rows_obj : (struct_raw[0] == '{' ? struct_raw : "{}");
+    const char *struct_json = rows_obj ? rows_obj : (struct_raw[0] == '{' ? struct_raw : "{\"rows\":[]}");
 
     size_t len = (esc_md ? strlen(esc_md) : 0) + strlen(struct_json) + 512;
     char *out_buf = (char *)malloc(len);
-    if (!out_buf) {
+    if (!out_buf || (struct_raw[0] == '[' && !rows_obj)) {
+        free(out_buf);
         if (esc_md) free(esc_md);
         if (rows_obj) free(rows_obj);
         json_rpc_send_error(id, JSONRPC_ERR_INTERNAL, "Out of memory", NULL);
@@ -175,7 +157,7 @@ static void send_tool_response(const char *id, DbQueryResult *res) {
         "{"
           "\"resultType\":\"complete\","
           "\"content\":[{\"type\":\"text\",\"text\":\"%s\"}],"
-          "\"structuredContent\":{\"rows\":%s}"
+          "\"structuredContent\":%s"
         "}",
         esc_md ? esc_md : "", struct_json);
 

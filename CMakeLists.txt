@@ -3,6 +3,10 @@ project(sqlite-mcp-server C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+if(MSVC)
+    # CMake's default flags add /W3; replace it so the target-level /W4 is not overridden (D9025).
+    string(REPLACE "/W3" "/W4" CMAKE_C_FLAGS "${CMAKE_C_FLAGS}")
+endif()
 
 include_directories(include)
 
@@ -19,6 +23,7 @@ add_executable(sqlite-mcp-server
     src/shared/mcp_loop.c
     src/shared/json_rpc.c
     src/shared/rdbms_tools.c
+    src/shared/mcp_env.c
     src/sqlite/db_sqlite_core.c
     src/sqlite/db_sqlite_transfer.c
     src/sqlite/sqlite3.c
@@ -58,9 +63,13 @@ if(BUILD_SNOWFLAKE)
         src/shared/mcp_loop.c
         src/shared/json_rpc.c
         src/shared/rdbms_tools.c
+        src/shared/mcp_env.c
         src/snowflake/db_snowflake_core.c
         src/snowflake/db_snowflake_transfer.c
+        src/snowflake/db_snowflake_describe.c
+        src/snowflake/db_snowflake_temporal.c
         src/snowflake/sf_query.c
+        src/snowflake/sf_fetch.c
         src/snowflake/sf_auth.c
         src/snowflake/sf_buf.c
         src/snowflake/sf_http.c
@@ -100,6 +109,7 @@ if(BUILD_BIGQUERY)
         src/shared/mcp_loop.c
         src/shared/json_rpc.c
         src/shared/rdbms_tools.c
+        src/shared/mcp_env.c
         src/snowflake/sf_buf.c
         src/snowflake/sf_http.c
     )
@@ -137,6 +147,7 @@ if(BUILD_ATHENA)
         src/shared/mcp_loop.c
         src/shared/json_rpc.c
         src/shared/rdbms_tools.c
+        src/shared/mcp_env.c
         src/snowflake/sf_buf.c
         src/snowflake/sf_http.c
     )
@@ -157,6 +168,7 @@ add_executable(postgres-mcp-server
     src/shared/mcp_loop.c
     src/shared/json_rpc.c
     src/shared/rdbms_tools.c
+    src/shared/mcp_env.c
     src/postgres/db_postgres.c
     src/postgres/db_postgres_transfer.c
     src/postgres/pg_md5.c
@@ -180,7 +192,7 @@ foreach(tgt IN LISTS MCP_TARGETS)
     endif()
     if(MSVC)
         target_compile_options(${tgt} PRIVATE
-            /W3
+            /W4
             $<$<CONFIG:Release>:/O2 /GL /Gy /Gw /MD>
             $<$<CONFIG:MinSizeRel>:/O1 /GL /Gy /Gw /MD>
         )

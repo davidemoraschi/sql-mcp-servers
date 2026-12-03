@@ -3,11 +3,14 @@
  *
  * Covers: sf_db_init, sf_db_close, db_free_result, db_validate_identifier,
  *         db_execute_read, db_execute_write, db_backup, db_explain,
- *         db_describe_table, db_infer_relationships, db_list_tables,
+ *         db_infer_relationships, db_list_tables,
  *         db_check_health, db_generate_erd_plantuml
+ *         (db_describe_table lives in db_snowflake_describe.c; date/time
+ *         cells are rendered as ISO 8601 by db_snowflake_temporal.c)
  *
  * Also exposes the internal g_ready / g_read_only flags and formatting helpers
- * used by db_snowflake_transfer.c via db_snowflake_internal.h.
+ * used by db_snowflake_transfer.c and db_snowflake_describe.c via
+ * db_snowflake_internal.h.
  */
 
 #ifndef _CRT_SECURE_NO_WARNINGS
@@ -151,45 +154,6 @@ size_t sf_col_count(const SfQueryResult *q) {
     return (q->rowtype && q->rowtype->type == JSON_ARRAY) ? q->rowtype->u.array.count : 0;
 }
 
-DbQueryResult sf_format_result(const SfQueryResult *q) {
-    DbQueryResult res; memset(&res, 0, sizeof(res));
-    SfBuf md = {NULL,0,0,false}, js = {NULL,0,0,false};
-    size_t cols = sf_col_count(q), rows = sf_row_count(q), shown = rows;
-    char num[40];
-
-    sf_buf_str(&md, "|");
-    for (size_t c = 0; c < cols; c++) { sf_buf_str(&md, " "); sf_md_cell(&md, sf_column_name(q, c)); sf_buf_str(&md, " |"); }
-    sf_buf_str(&md, "\n|");
-    for (size_t c = 0; c < cols; c++) sf_buf_str(&md, "---|");
-
-    sf_buf_str(&js, "[");
-    for (size_t r = 0; r < shown; r++) {
-        bool is_null; const char *t;
-        sf_buf_str(&md, "\n|");
-        sf_buf_str(&js, r ? ",{" : "{");
-        for (size_t c = 0; c < cols; c++) {
-            t = sf_cell_text(sf_rowset_cell(q, r, c), num, sizeof(num), &is_null);
-            sf_buf_str(&md, " "); sf_md_cell(&md, t); sf_buf_str(&md, " |");
-            sf_buf_str(&js, c ? ",\"" : "\""); sf_buf_json_escaped(&js, sf_column_name(q, c));
-            if (is_null) sf_buf_str(&js, "\":null");
-            else { sf_buf_str(&js, "\":\""); sf_buf_json_escaped(&js, t); sf_buf_str(&js, "\""); }
-        }
-        sf_buf_str(&js, "}");
-    }
-    sf_buf_str(&js, "]");
-    if (rows > shown || q->more_chunks)
-        sf_buf_printf(&md, "\n\n(Result truncated: showing %lu of %lu%s rows.)",
-                      (unsigned long)shown, (unsigned long)rows, q->more_chunks ? "+" : "");
-
-    res.markdown_table = sf_buf_take(&md); res.json_structured = sf_buf_take(&js);
-    if (!res.markdown_table || !res.json_structured) {
-        free(res.markdown_table); free(res.json_structured);
-        res.markdown_table = res.json_structured = NULL;
-        res.error_message = sf_safe_strdup("Out of memory"); return res;
-    }
-    res.success = true; res.rows_affected = (int)shown; return res;
-}
-
 DbQueryResult sf_run(const char *sql) {
     if (!g_ready) return sf_fail("Snowflake connection not configured");
     SfQueryResult q = sf_session_query(sql);
@@ -202,7 +166,7 @@ DbQueryResult sf_run(const char *sql) {
     DbQueryResult res; memset(&res, 0, sizeof(res));
     SfBuf md = {NULL,0,0,false}, js = {NULL,0,0,false};
     size_t cols = sf_col_count(&q);
-    char num[40];
+    char num[SF_CELL_BUF];
     long shown = 0;
 
     /* Header row */
@@ -224,7 +188,7 @@ DbQueryResult sf_run(const char *sql) {
                 sf_buf_str(&md, "\n|"); \
                 sf_buf_str(&js, shown ? ",{" : "{"); \
                 for (size_t _c = 0; _c < cols; _c++) { \
-                    _t = sf_cell_text(_c < _row->u.array.count ? _row->u.array.items[_c] : NULL, num, sizeof(num), &_null); \
+                    _t = sf_cell_value(&q, _c, _c < _row->u.array.count ? _row->u.array.items[_c] : NULL, num, sizeof(num), &_null); \
                     sf_buf_str(&md, " "); sf_md_cell(&md, _t); sf_buf_str(&md, " |"); \
                     sf_buf_str(&js, _c ? ",\"" : "\""); sf_buf_json_escaped(&js, sf_column_name(&q, _c)); \
                     if (_null) sf_buf_str(&js, "\":null"); \
@@ -331,12 +295,6 @@ DbQueryResult db_explain(const char *sql_query) {
     DbQueryResult res = sf_run(sql); free(sql); return res;
 }
 
-DbQueryResult db_describe_table(const char *table_name) {
-    char sql[320];
-    if (!table_name || !db_validate_identifier(table_name) || strlen(table_name) > 256) return sf_fail("Invalid table identifier");
-    snprintf(sql, sizeof(sql), "DESCRIBE TABLE %s", table_name);
-    return sf_run(sql);
-}
 
 DbQueryResult db_infer_relationships(void) { return sf_run("SHOW IMPORTED KEYS IN SCHEMA"); }
 

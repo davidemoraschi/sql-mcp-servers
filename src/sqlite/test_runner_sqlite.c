@@ -159,7 +159,8 @@ static bool verify_dual_channel_payload(const char *resp, int expected_id) {
            (strstr(resp, "\"resultType\":\"complete\"") != NULL) &&
            (strstr(resp, "\"content\":[") != NULL) &&
            (strstr(resp, "\"type\":\"text\"") != NULL) &&
-           (strstr(resp, "\"structuredContent\":") != NULL);
+           (strstr(resp, "\"structuredContent\":{") != NULL) &&  /* an object, valid in both versions */
+           (strstr(resp, "\"rows\":{\"rows\":") == NULL);        /* rows are wrapped exactly once */
 }
 
 int main(int argc, char **argv) {
@@ -322,7 +323,8 @@ int main(int argc, char **argv) {
     /* TC-17: Malicious Identifier Sanitization */
     printf("[TC-17] Identifier sanitization check... ");
     send_json_line(&proc, "{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"tools/call\",\"params\":{\"name\":\"describe_table\",\"arguments\":{\"table_name\":\"users; DROP TABLE users;\"}}}");
-    if (read_json_line(&proc, resp, sizeof(resp)) && strstr(resp, "\"id\":17")) {
+    if (read_json_line(&proc, resp, sizeof(resp)) && strstr(resp, "\"id\":17") &&
+        strstr(resp, "\"isError\":true") && strstr(resp, "Invalid table identifier")) {
         printf("PASS\n"); passed++;
     } else {
         printf("FAIL (Resp: %s)\n", resp); failed++;

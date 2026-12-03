@@ -285,6 +285,49 @@ void json_rpc_free_request(JsonRpcRequest *req) {
     }
 }
 
+size_t json_escaped_length(const char *s) {
+    size_t n = 0;
+    if (!s) return 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p == '"' || *p == '\\' || *p == '\n' || *p == '\r' || *p == '\t') n += 2;
+        else if (*p < 0x20) n += 6;
+        else n += 1;
+    }
+    return n;
+}
+
+void json_escape_into(char *dst, const char *s) {
+    static const char hex[] = "0123456789abcdef";
+    if (s) {
+        for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+            switch (*p) {
+                case '"':  *dst++ = '\\'; *dst++ = '"';  break;
+                case '\\': *dst++ = '\\'; *dst++ = '\\'; break;
+                case '\n': *dst++ = '\\'; *dst++ = 'n';  break;
+                case '\r': *dst++ = '\\'; *dst++ = 'r';  break;
+                case '\t': *dst++ = '\\'; *dst++ = 't';  break;
+                default:
+                    if (*p < 0x20) {
+                        *dst++ = '\\'; *dst++ = 'u'; *dst++ = '0'; *dst++ = '0';
+                        *dst++ = hex[*p >> 4];
+                        *dst++ = hex[*p & 0xF];
+                    } else {
+                        *dst++ = (char)*p;
+                    }
+                    break;
+            }
+        }
+    }
+    *dst = '\0';
+}
+
+char *json_escape_string(const char *s) {
+    size_t n = json_escaped_length(s);
+    char *out = (char *)malloc(n + 1);
+    if (out) json_escape_into(out, s);
+    return out;
+}
+
 void json_rpc_send_result(const char *id, const char *result_json) {
     fprintf(stdout, "{\"jsonrpc\":\"2.0\",\"id\":%s%s%s,\"result\":%s}\n",
             (id && id[0] && strcmp(id, "null") != 0 && !isdigit((unsigned char)id[0])) ? "\"" : "",

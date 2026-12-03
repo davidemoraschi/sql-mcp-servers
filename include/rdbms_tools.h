@@ -15,6 +15,7 @@ typedef struct {
     const char *db_label;      /* e.g. "SQLite", "Snowflake"          */
     const char *health_desc;   /* check_database_health description   */
     bool has_backup;           /* advertise/accept backup_database    */
+    const char *describe_desc; /* describe_table description; NULL = default wording */
 } McpProfile;
 
 void tools_set_profile(const McpProfile *profile);

@@ -21,6 +21,7 @@
 #include <stdint.h>
 #include "db_sqlite.h"
 #include "db_sqlite_internal.h"
+#include "json_rpc.h"
 
 /* Write one delimited cell, quoting when the value contains the delimiter,
  * a double-quote, or a newline character (RFC 4180 CSV quoting). */
@@ -61,42 +62,9 @@ static size_t strip_newline(char *line) {
     return ll;
 }
 
-/* Return an allocated JSON string value (without surrounding quotes). */
-static char *json_escape_value(const char *value) {
-    if (!value) value = "";
-    size_t len = strlen(value);
-    if (len > (SIZE_MAX - 1) / 6) return NULL;
-
-    char *escaped = (char *)malloc(len * 6 + 1);
-    if (!escaped) return NULL;
-
-    size_t pos = 0;
-    for (const unsigned char *p = (const unsigned char *)value; *p; p++) {
-        switch (*p) {
-            case '"': escaped[pos++] = '\\'; escaped[pos++] = '"'; break;
-            case '\\': escaped[pos++] = '\\'; escaped[pos++] = '\\'; break;
-            case '\b': escaped[pos++] = '\\'; escaped[pos++] = 'b'; break;
-            case '\f': escaped[pos++] = '\\'; escaped[pos++] = 'f'; break;
-            case '\n': escaped[pos++] = '\\'; escaped[pos++] = 'n'; break;
-            case '\r': escaped[pos++] = '\\'; escaped[pos++] = 'r'; break;
-            case '\t': escaped[pos++] = '\\'; escaped[pos++] = 't'; break;
-            default:
-                if (*p < 0x20) {
-                    snprintf(escaped + pos, 7, "\\u%04x", (unsigned int)*p);
-                    pos += 6;
-                } else {
-                    escaped[pos++] = (char)*p;
-                }
-                break;
-        }
-    }
-    escaped[pos] = '\0';
-    return escaped;
-}
-
 static char *build_import_json(const char *destination_table, long rows_processed,
                                const char *source_path) {
-    char *escaped_path = json_escape_value(source_path);
+    char *escaped_path = json_escape_string(source_path);
     if (!escaped_path) return NULL;
 
     size_t table_len = strlen(destination_table);

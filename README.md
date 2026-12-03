@@ -138,6 +138,10 @@ Unlike the SQLite server it is **not dependency free**: Windows uses WinHTTP (pa
 
 Differences from the SQLite tools: `backup_database` is not offered; `check_database_health` reports the session (account, region, user, role, warehouse, database, schema, version); `read_query` accepts a single SELECT/WITH/SHOW/DESCRIBE/EXPLAIN/LIST/VALUES statement; results are capped at 1000 rows and only the first result chunk is fetched.
 
+`describe_table` profiles every column instead of running `DESCRIBE TABLE`. It accepts `TABLE`, `SCHEMA.TABLE` or `DATABASE.SCHEMA.TABLE` (missing parts use the session's current database and schema) and returns one row per column with `ordinal`, `column_name`, `column_type`, `most_frequent_value`, `min_value`, `max_value`, `null_percentage`, `unique_count`, `num_values` and `is_unique`. It reads the columns from `information_schema.columns`, then runs one `UNION ALL` query that uses `MODE`, `MIN`, `MAX`, `COUNT` and `COUNT(DISTINCT)`. `null_percentage` (0–100) and `unique_count` (distinct non-NULL values) give the same results as the `SNOWFLAKE.CORE.NULL_PERCENT` and `SNOWFLAKE.CORE.UNIQUE_COUNT` data metric functions, but are computed in plain SQL, so they work for every column type (the DMFs reject `BOOLEAN`) and need no extra privileges. The query reads the table once per column, so it uses warehouse time on large tables. `most_frequent_value`, `min_value` and `max_value` are returned as text, and are NULL for `VARIANT`, `OBJECT`, `ARRAY`, `MAP`, `GEOGRAPHY`, `GEOMETRY` and `VECTOR` columns.
+
+Date and time columns are returned as ISO 8601 strings, in both the Markdown table and `structuredContent`: `DATE` as `2026-12-03`, `TIME` as `14:30:05.123`, `TIMESTAMP_NTZ` as `2026-12-03T14:30:05.123` (no offset), `TIMESTAMP_LTZ` in UTC as `2026-12-03T13:30:05.123Z`, and `TIMESTAMP_TZ` in its stored offset as `2026-12-03T14:30:05.123+01:00`. Trailing zero fraction digits are dropped. `export_data` writes the same strings.
+
 ```json
 {
   "mcpServers": {
