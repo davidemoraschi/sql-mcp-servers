@@ -16,8 +16,14 @@ if %ERRORLEVEL% NEQ 0 (echo [ERROR] CMake configuration failed. & exit /b 1)
 cmake --build build --config Release
 if %ERRORLEVEL% NEQ 0 (echo [ERROR] Build failed. & exit /b 1)
 
+rem Visual Studio generators put the executables in build\Release\; single-config generators (Ninja, NMake) in build\.
+set "OUTDIR=build\Release"
+if not exist "%OUTDIR%\sqlite-mcp-server.exe" set "OUTDIR=build"
+
 if not exist bin mkdir bin
-copy /Y build\Release\*-mcp-server.exe bin\ >nul
-copy /Y build\Release\mcp_test_runner_*.exe bin\ >nul
-echo [SUCCESS] Executables copied to bin\
+copy /Y "%OUTDIR%\*-mcp-server.exe" bin\ >nul
+if %ERRORLEVEL% NEQ 0 (echo [ERROR] No server executables found in %OUTDIR%\. & exit /b 1)
+copy /Y "%OUTDIR%\mcp_test_runner_*.exe" bin\ >nul
+if %ERRORLEVEL% NEQ 0 (echo [ERROR] No test runner executables found in %OUTDIR%\. & exit /b 1)
+echo [SUCCESS] Executables copied from %OUTDIR%\ to bin\
 exit /b 0
