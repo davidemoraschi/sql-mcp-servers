@@ -22,8 +22,11 @@
 
 #define ATHENA_CT "application/x-amz-json-1.1"
 #define ATHENA_MAX_ROWS 1000
+/* Reload credentials this long before they expire. */
+#define ATHENA_CREDS_MARGIN_MS (5LL * 60 * 1000)
+
 typedef struct {
-    char *region, *database, *catalog, *workgroup, *output, *host;
+    char *region, *database, *catalog, *workgroup, *output, *host, *profile;
     AwsCredentials creds;
     bool readonly, ready;
     int timeout;
@@ -69,10 +72,12 @@ bool db_validate_identifier(const char *s) {
     return parts >= 1 && parts <= 3;
 }
 
-static JsonValue *call(const char *operation, const char *body, char *err, size_t cap) {
+/* One signed request. Sets *expired when Athena rejects the security token as expired. */
+static JsonValue *call_once(const char *operation, const char *body, char *err, size_t cap, bool *expired) {
     char target[128], *headers = NULL;
     SfHttpRequest rq;
     SfHttpResponse res;
+    *expired = false;
     snprintf(target, sizeof(target), "AmazonAthena.%s", operation);
     if (!aws_sigv4_headers(&g.creds, g.region, "athena", g.host, target, ATHENA_CT, body, &headers, err, cap))
         return NULL;
@@ -96,6 +101,7 @@ static JsonValue *call(const char *operation, const char *body, char *err, size_
         const char *m = root ? json_string_value(json_object_get(root, "Message")) : NULL;
         if (!m && root) m = json_string_value(json_object_get(root, "message"));
         const char *t = root ? json_string_value(json_object_get(root, "__type")) : NULL;
+        *expired = (t && strstr(t, "Expired")) || (m && strstr(m, "expired"));
         snprintf(err, cap, "Athena HTTP %d%s%s: %s", res.status, t ? " " : "", t ? t : "", m ? m : "request failed");
         json_free(root);
         sf_http_free_response(&res);
@@ -103,6 +109,32 @@ static JsonValue *call(const char *operation, const char *body, char *err, size_
     }
     sf_http_free_response(&res);
     if (!root) snprintf(err, cap, "Athena returned invalid JSON");
+    return root;
+}
+
+static bool creds_expiring(void) {
+    if (g.creds.expires_ms <= 0) return false;
+    long long now_ms = (long long)time(NULL) * 1000LL;
+    return now_ms + ATHENA_CREDS_MARGIN_MS >= g.creds.expires_ms;
+}
+
+/* Fetches fresh credentials for the same profile. For SSO profiles this reuses the
+ * cached access token, so no browser opens unless that token is also expired. */
+static bool reload_credentials(char *err, size_t cap) {
+    aws_credentials_free(&g.creds);
+    return aws_credentials_load(g.profile, &g.creds, err, cap);
+}
+
+/* Signed request with credential renewal: reloads before expiry, and retries once
+ * when Athena still reports the token as expired. */
+static JsonValue *call(const char *operation, const char *body, char *err, size_t cap) {
+    bool expired = false;
+    if (creds_expiring() && !reload_credentials(err, cap)) return NULL;
+    JsonValue *root = call_once(operation, body, err, cap, &expired);
+    if (!root && expired) {
+        if (!reload_credentials(err, cap)) return NULL;
+        root = call_once(operation, body, err, cap, &expired);
+    }
     return root;
 }
 
@@ -384,6 +416,7 @@ bool athena_db_init(const AthenaConfig *c, char *err, size_t cap) {
     size_t n = strlen(c->region) + 32;
     g.host = (char *)malloc(n);
     if (g.host) snprintf(g.host, n, "athena.%s.amazonaws.com", c->region);
+    g.profile = dupstr(c->profile);
     g.readonly = c->read_only;
     g.timeout = c->timeout_seconds > 0 ? c->timeout_seconds : 300;
     if (!g.region || !g.database || !g.catalog || !g.workgroup || !g.host) {
@@ -405,6 +438,7 @@ void athena_db_close(void) {
     free(g.workgroup);
     free(g.output);
     free(g.host);
+    free(g.profile);
     aws_credentials_free(&g.creds);
     memset(&g, 0, sizeof(g));
 }
