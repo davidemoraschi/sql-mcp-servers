@@ -10,7 +10,8 @@
  * but are computed in plain SQL, which accepts every column type.
  *
  * Output columns: ordinal, column_name, column_type, most_frequent_value,
- * min_value, max_value, null_percentage, unique_count, num_values, is_unique.
+ * min_value, max_value, null_percentage, unique_count, num_values, is_unique,
+ * median_value (exact MEDIAN for NUMBER and FLOAT columns, NULL otherwise).
  *
  * Line budget constraint: < 450 lines
  */
@@ -69,6 +70,11 @@ static void split_name(const char *name, char db[SF_NAME_MAX], char schema[SF_NA
     if (count == 3) snprintf(db, SF_NAME_MAX, "%s", parts[0]);
 }
 
+/* Numeric columns get an exact median (MEDIAN is defined for NUMBER and FLOAT only). */
+static bool numeric_type(const char *type) {
+    return strncmp(type, "NUMBER", 6) == 0 || strncmp(type, "FLOAT", 5) == 0;
+}
+
 /* Semi-structured and spatial types reject MODE/MIN/MAX; profile them as NULL. */
 static bool no_min_max(const char *type) {
     static const char *const types[] = { "VARIANT", "OBJECT", "ARRAY", "MAP", "GEOGRAPHY", "GEOMETRY", "VECTOR" };
@@ -107,7 +113,7 @@ static void profile_branch(SfBuf *b, const char *path, const char *ordinal, cons
     sf_buf_str(b, " AS column_name, ");
     sql_string(b, type);
     sf_buf_str(b, " AS column_type, most_frequent_value, min_value, max_value, null_percentage, unique_count, "
-                  "num_values, unique_count = num_values AS is_unique FROM (SELECT ");
+                  "num_values, unique_count = num_values AS is_unique, median_value FROM (SELECT ");
     if (no_min_max(type)) {
         sf_buf_str(b, "CAST(NULL AS VARCHAR) AS most_frequent_value, CAST(NULL AS VARCHAR) AS min_value, "
                       "CAST(NULL AS VARCHAR) AS max_value, ");
@@ -127,7 +133,15 @@ static void profile_branch(SfBuf *b, const char *path, const char *ordinal, cons
     sf_buf_str(b, ") AS unique_count, ");
     sf_buf_str(b, "COUNT(");
     sql_ident(b, name);
-    sf_buf_printf(b, ") AS num_values FROM %s)", path);
+    sf_buf_str(b, ") AS num_values, ");
+    if (numeric_type(type)) {
+        sf_buf_str(b, "TO_VARCHAR(MEDIAN(");
+        sql_ident(b, name);
+        sf_buf_str(b, ")) AS median_value");
+    } else {
+        sf_buf_str(b, "CAST(NULL AS VARCHAR) AS median_value");
+    }
+    sf_buf_printf(b, " FROM %s)", path);
 }
 
 DbQueryResult db_describe_table(const char *table_name) {
