@@ -9,7 +9,8 @@ int main(void) {
     mcp_configure_stdio();
     fprintf(stderr, "[INFO] Starting AWS Athena MCP Server (SigV4 / AWS JSON API)...\n");
     McpProfile p = {"athena-mcp-server", "AWS Athena",
-                    "Check Athena API connectivity, catalog, database, workgroup, and region", false, NULL};
+                    "Check Athena API connectivity, catalog, database, workgroup, and region", false,
+                    "Describe an Athena table: for every column returns ordinal, column_name, column_type, most_frequent_value, min_value, max_value, null_percentage, unique_count, num_values, is_unique and median_value (numeric columns only). Accepts table, database.table or catalog.database.table; scans the table once per column, so it can take a while on large tables."};
     tools_set_profile(&p);
     tools_set_errors_as_results(true);
     AthenaConfig c;
