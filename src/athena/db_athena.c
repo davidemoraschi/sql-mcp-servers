@@ -28,6 +28,7 @@
 typedef struct {
     char *region, *database, *catalog, *workgroup, *output, *host, *profile;
     AwsCredentials creds;
+    bool creds_loaded;            /* credentials are resolved on first use, not at startup */
     bool readonly, ready;
     int timeout;
 } AthenaSession;
@@ -118,18 +119,20 @@ static bool creds_expiring(void) {
     return now_ms + ATHENA_CREDS_MARGIN_MS >= g.creds.expires_ms;
 }
 
-/* Fetches fresh credentials for the same profile. For SSO profiles this reuses the
- * cached access token, so no browser opens unless that token is also expired. */
+/* Fetches credentials for the profile: at first use, and again when they are about
+ * to expire. For SSO profiles this reuses the cached access token, so no browser
+ * opens unless that token is also expired. */
 static bool reload_credentials(char *err, size_t cap) {
     aws_credentials_free(&g.creds);
-    return aws_credentials_load(g.profile, &g.creds, err, cap);
+    g.creds_loaded = aws_credentials_load(g.profile, &g.creds, err, cap);
+    return g.creds_loaded;
 }
 
 /* Signed request with credential renewal: reloads before expiry, and retries once
  * when Athena still reports the token as expired. */
 static JsonValue *call(const char *operation, const char *body, char *err, size_t cap) {
     bool expired = false;
-    if (creds_expiring() && !reload_credentials(err, cap)) return NULL;
+    if ((!g.creds_loaded || creds_expiring()) && !reload_credentials(err, cap)) return NULL;
     JsonValue *root = call_once(operation, body, err, cap, &expired);
     if (!root && expired) {
         if (!reload_credentials(err, cap)) return NULL;
@@ -424,10 +427,8 @@ bool athena_db_init(const AthenaConfig *c, char *err, size_t cap) {
         athena_db_close();
         return false;
     }
-    if (!aws_credentials_load(c->profile, &g.creds, err, cap)) {
-        athena_db_close();
-        return false;
-    }
+    /* Credentials are not loaded here: the first request resolves them, so a
+     * browser sign-in happens only when a tool is actually called. */
     g.ready = true;
     return true;
 }
