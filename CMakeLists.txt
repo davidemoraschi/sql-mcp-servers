@@ -161,6 +161,49 @@ if(BUILD_ATHENA)
 endif()
 
 # ---------------------------------------------------------------------------
+# AWS Glue MCP Server (SigV4 + AWS JSON API, no AWS SDK). Reuses the Athena
+# credential/SigV4 code; job runs are read in parallel, so it needs OS threads.
+# ---------------------------------------------------------------------------
+set(BUILD_GLUE ON)
+if(NOT WIN32 AND NOT CURL_FOUND)
+    find_package(CURL)
+    if(NOT CURL_FOUND)
+        message(WARNING "libcurl not found: skipping glue-mcp-server")
+        set(BUILD_GLUE OFF)
+    endif()
+endif()
+if(BUILD_GLUE)
+    add_executable(glue-mcp-server
+        src/glue/main_glue.c
+        src/glue/aws_json.c
+        src/glue/glue_jobs.c
+        src/glue/glue_pool.c
+        src/glue/glue_runs.c
+        src/glue/glue_logs.c
+        src/glue/sfn_executions.c
+        src/glue/sfn_history.c
+        src/glue/glue_tools.c
+        src/athena/aws_sha256.c
+        src/athena/aws_credentials.c
+        src/athena/aws_sso.c
+        src/athena/aws_sigv4.c
+        src/shared/mcp_loop.c
+        src/shared/json_rpc.c
+        src/shared/mcp_env.c
+        src/snowflake/sf_buf.c
+        src/snowflake/sf_http.c
+    )
+    if(WIN32)
+        target_link_libraries(glue-mcp-server PRIVATE winhttp shell32)
+        target_sources(glue-mcp-server PRIVATE res/glue.rc)
+    else()
+        find_package(Threads REQUIRED)
+        target_link_libraries(glue-mcp-server PRIVATE CURL::libcurl Threads::Threads)
+    endif()
+    list(APPEND MCP_TARGETS glue-mcp-server)
+endif()
+
+# ---------------------------------------------------------------------------
 # PostgreSQL MCP Server (no external dependencies - pure wire protocol)
 # ---------------------------------------------------------------------------
 add_executable(postgres-mcp-server
