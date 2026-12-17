@@ -1,0 +1,4 @@
+#define PRODUCT_DESCRIPTION "AWS Glue MCP server"
+#define EXECUTABLE_NAME "glue-mcp-server.exe"
+#define INTERNAL_NAME "glue-mcp-server"
+#include "app.rc"

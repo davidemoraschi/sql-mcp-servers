@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this repo is
 
-Native C11 MCP (Model Context Protocol) servers over stdio, one executable per database: SQLite, PostgreSQL, Snowflake, BigQuery, and AWS Athena. Each executable speaks JSON-RPC 2.0 on stdin/stdout and is launched by an MCP host (Claude Desktop, Claude Code). The Snowflake, BigQuery, and Athena servers are optional on Linux: they are built only when libcurl is found.
+Native C11 MCP (Model Context Protocol) servers over stdio, one executable per database: SQLite, PostgreSQL, Snowflake, BigQuery, and AWS Athena, plus an AWS Glue job-monitoring server. Each executable speaks JSON-RPC 2.0 on stdin/stdout and is launched by an MCP host (Claude Desktop, Claude Code). The Snowflake, BigQuery, and Athena servers are optional on Linux: they are built only when libcurl is found.
 
 ## Build
 
@@ -55,6 +55,8 @@ PGHOST=localhost PGPORT=5432 PGDATABASE=testdb PGUSER=postgres PGPASSWORD=postgr
 4. Call `mcp_serve_stdio()`, then close.
 
 To add a tool, change the schema and handler in `rdbms_tools.c`, then implement the new `db_*` function in every backend (or omit it from the backends that cannot support it, using the profile flags).
+
+**The Glue server is the exception: it is not SQL-shaped.** `src/glue/glue_tools.c` implements the `tools_handle_*` entry points declared in `rdbms_tools.h` with its own tool catalogue, so `mcp_loop.c` is reused but `rdbms_tools.c` and the `db_*` contract are not linked. `src/glue/aws_json.c` is the generic SigV4 AWS JSON RPC client (with throttle retry) that Glue uses and Step Functions can reuse. It loads credentials lazily on the first tool call. `glue_pool.c` is a small Win32/pthread parallel-for; `aws_json_call` is thread-safe, but `aws_json_refresh` must run on the main thread before a fan-out, and one sequential request must precede the fan-out so `sf_http.c` can initialise libcurl.
 
 **Shared network and buffer code lives under `src/snowflake/`, not in `shared/`.** `sf_http.c` (HTTP client) and `sf_buf.c` (growable buffer) are compiled into the BigQuery, Athena, and PostgreSQL binaries too. Expect to find them there when you go looking. `sf_http.c` uses WinHTTP on Windows and libcurl elsewhere (`#ifdef _WIN32`).
 

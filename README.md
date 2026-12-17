@@ -294,3 +294,54 @@ The server exposes `read_query`, `write_query`, `explain_query`, `describe_table
 ```
 
 If startup reports that no static credentials were found for an SSO profile, verify that the profile contains `sso_session`, `sso_account_id`, and `sso_role_name`, and that the referenced `[sso-session ...]` section contains `sso_start_url` and `sso_region`. Restart the MCP host after changing either AWS configuration files or MCP environment variables.
+
+---
+
+## AWS Glue MCP Server (`glue-mcp-server`)
+
+Monitors AWS Glue jobs so an LLM can automate pipeline monitoring and alerting. It talks to the Glue HTTPS JSON API (`X-Amz-Target: AWSGlue.*`) directly and reuses the Athena server's ANSI C credential, IAM Identity Center and SigV4 code. No AWS SDK, AWS CLI, or JSON library is used. On Windows it needs only system libraries (WinHTTP); on Linux it needs libcurl for TLS, like the other cloud servers, plus the system thread library.
+
+Credentials are resolved on the first tool call, not at startup, so the MCP handshake is immediate even when an SSO login is pending. Authentication, profiles and the `AWS_*` variables work exactly as described for the Athena server above.
+
+| Variable | Default | Description |
+|---|---|---|
+| `AWS_REGION` | `AWS_DEFAULT_REGION` | AWS region containing the Glue jobs. One of these two variables is required. |
+| `GLUE_CONCURRENCY` | `8` | Parallel `GetJobRuns` requests (1 to 32). Lower it if you see throttling. |
+| `GLUE_TIMEOUT_SECONDS` | `30` | Timeout of each HTTPS request. |
+| `AWS_PROFILE` | `default` | Shared-credentials or IAM Identity Center profile. |
+
+### Tools
+
+| Tool | Description |
+|---|---|
+| `glue_list_failed_jobs` | Jobs with at least one failed run in the last `hours` hours (default 24, maximum 2160). A run is failed when its state is `FAILED`, `ERROR` or `TIMEOUT`. |
+| `glue_get_job_runs` | Run history of one job (`job_name`, optional `hours` default 24, optional `max_runs` default 50, maximum 500): newest first, with a count per state and each run's id, state, attempt, start and completion time, duration and error message. |
+
+`glue_list_failed_jobs` returns jobs ordered by most recent failure first. Each entry has `failed_runs`, `runs_in_window`, `last_failure` (`run_id`, `state`, `started_on`, `failed_at`, `attempt`, `execution_seconds`, `error_message`) and `latest_run` (state and start time of the job's newest run, so a monitor can tell a job that has recovered from one that is still failing). Jobs whose runs could not be read are listed under `errors` instead of being silently skipped.
+
+How it stays fast:
+
+- Jobs are listed with `GetJobs` (100 per page), then each job's runs are read with `GetJobRuns` (200 per page, newest first) in parallel on `GLUE_CONCURRENCY` threads.
+- A job's paging stops once its runs are older than the window plus that job's own `Timeout`, because a run cannot finish later than its start plus its timeout. Quiet jobs cost one request.
+- Throttling (`ThrottlingException`, HTTP 429) and 5xx responses are retried with exponential backoff and jitter.
+- A job with more than 2,000 runs in range is marked `history_truncated`.
+
+### IAM requirements
+
+`glue:GetJobs` and `glue:GetJobRuns`. The server is read-only.
+
+### MCP configuration
+
+```json
+{
+  "mcpServers": {
+    "glue": {
+      "command": "/path/to/glue-mcp-server",
+      "env": {
+        "AWS_REGION": "eu-west-1",
+        "AWS_PROFILE": "default"
+      }
+    }
+  }
+}
+```
