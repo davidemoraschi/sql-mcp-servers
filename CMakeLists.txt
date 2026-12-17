@@ -179,6 +179,7 @@ if(BUILD_GLUE)
         src/glue/glue_jobs.c
         src/glue/glue_pool.c
         src/glue/glue_runs.c
+        src/glue/glue_logs.c
         src/glue/sfn_executions.c
         src/glue/sfn_history.c
         src/glue/glue_tools.c

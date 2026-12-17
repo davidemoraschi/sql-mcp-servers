@@ -1,5 +1,5 @@
 /*
- * main_glue.c - AWS Glue and Step Functions MCP server entry point
+ * main_glue.c - AWS Glue, Step Functions and Glue job logs MCP server entry point
  *
  * Credentials are resolved on the first tool call, not at startup, so the MCP
  * handshake is instant even when an SSO login is pending.
@@ -37,7 +37,8 @@ static const char *trimmed(const char *s, char *buf, size_t cap) {
 }
 
 int main(void) {
-    AwsJsonClient client, sfn;
+    AwsJsonClient client, sfn, logs;
+    GlueToolsConfig tools;
     char err[1024], region_buf[64], profile_buf[256];
     const char *region, *profile;
     int timeout_s, concurrency, sfn_rps, rc;
@@ -67,10 +68,22 @@ int main(void) {
     /* Step Functions list calls share an account-wide quota with the workflows themselves, so pace them. */
     sfn_rps = mcp_env_int("SFN_MAX_RPS", SFN_DEFAULT_MAX_RPS);
     aws_json_set_max_rps(&sfn, sfn_rps);
-    glue_tools_configure(&client, &sfn, concurrency);
+    if (!aws_json_open(&logs, "logs", "Logs_20140328", GLUE_CONTENT_TYPE, region, profile,
+                       (timeout_s > 0 ? timeout_s : 30) * 1000, err, sizeof(err))) {
+        fprintf(stderr, "[FATAL] CloudWatch Logs configuration error: %s\n", err);
+        aws_json_close(&sfn);
+        aws_json_close(&client);
+        return EXIT_FAILURE;
+    }
+    tools.glue = &client;
+    tools.sfn = &sfn;
+    tools.logs = &logs;
+    tools.concurrency = concurrency;
+    glue_tools_configure(&tools);
     fprintf(stderr, "[INFO] Glue + Step Functions region %s, profile %s, %d parallel requests, Step Functions limit %d/s.\n",
             client.region, profile ? profile : "(default)", concurrency, sfn_rps > 0 ? sfn_rps : 0);
     rc = mcp_serve_stdio();
+    aws_json_close(&logs);
     aws_json_close(&sfn);
     aws_json_close(&client);
     fprintf(stderr, "[INFO] AWS Glue MCP Server stopped.\n");

@@ -9,6 +9,7 @@
 #include "glue_tools.h"
 #include "glue_jobs.h"
 #include "sfn_executions.h"
+#include "glue_logs.h"
 #include "rdbms_tools.h"
 #include "sf_buf.h"
 
@@ -17,15 +18,18 @@
 #define TOOL_FAILED_JOBS "glue_list_failed_jobs"
 #define TOOL_JOB_RUNS "glue_get_job_runs"
 #define TOOL_SFN_FAILED "sfn_list_failed_executions"
+#define TOOL_RUN_LOGS "glue_get_job_run_logs"
 
 static AwsJsonClient *g_client; /* Glue */
 static AwsJsonClient *g_sfn;    /* Step Functions */
+static AwsJsonClient *g_logs;   /* CloudWatch Logs */
 static int g_concurrency = 8;
 
-void glue_tools_configure(AwsJsonClient *glue, AwsJsonClient *sfn, int concurrency) {
-    g_client = glue;
-    g_sfn = sfn;
-    g_concurrency = concurrency > 0 ? concurrency : 1;
+void glue_tools_configure(const GlueToolsConfig *config) {
+    g_client = config->glue;
+    g_sfn = config->sfn;
+    g_logs = config->logs;
+    g_concurrency = config->concurrency > 0 ? config->concurrency : 1;
 }
 
 void tools_handle_initialize(const char *id) {
@@ -83,6 +87,23 @@ void tools_handle_list(const char *id) {
         "\"description\":\"Failed executions to describe in detail per state machine (newest first); "
         "failed_executions always counts all of them\"}},"
         "\"additionalProperties\":false},"
+        "\"annotations\":{\"readOnlyHint\":true,\"idempotentHint\":true,\"openWorldHint\":true}},"
+        "{\"name\":\"" TOOL_RUN_LOGS "\","
+        "\"description\":\"Read the CloudWatch logs of one AWS Glue job run, to investigate why it failed. Takes the "
+        "run id (jr_...) reported by glue_list_failed_jobs, glue_get_job_runs or sfn_list_failed_executions. Returns "
+        "the last max_lines lines of the driver log from the error group (stderr: Python tracebacks, Spark errors), "
+        "the output group (stdout: the script's prints) and, when continuous logging is enabled, logs-v2. Pass "
+        "job_name as well to also get the run's state, error message and Glue settings, and to use a custom log "
+        "group. Use grep with '|' separated terms (for example 'error|exception|traceback') to keep only matching "
+        "lines from a long log. Logs can contain sensitive data.\","
+        "\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+        "\"job_run_id\":{\"type\":\"string\",\"description\":\"Glue job run id, for example jr_3c275f5f...\"},"
+        "\"job_name\":{\"type\":\"string\",\"description\":\"Name of the Glue job (optional but recommended)\"},"
+        "\"max_lines\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":1000,\"default\":150,"
+        "\"description\":\"Number of log lines to return per stream, newest last\"},"
+        "\"grep\":{\"type\":\"string\",\"maxLength\":128,"
+        "\"description\":\"Case-insensitive terms separated by |; only lines containing one of them are returned\"}},"
+        "\"required\":[\"job_run_id\"],\"additionalProperties\":false},"
         "\"annotations\":{\"readOnlyHint\":true,\"idempotentHint\":true,\"openWorldHint\":true}}"
         "]}");
 }
@@ -202,6 +223,31 @@ static void call_sfn_failed(const char *id, const JsonValue *args) {
     free(json);
 }
 
+static void call_run_logs(const char *id, const JsonValue *args) {
+    const char *run_id = json_string_value(json_object_get(args, "job_run_id"));
+    const char *job = json_string_value(json_object_get(args, "job_name"));
+    const char *grep = json_string_value(json_object_get(args, "grep"));
+    int max_lines = GLUE_LOGS_DEFAULT_LINES;
+    char err[2048] = "";
+    char *json;
+    if (!run_id || !*run_id) {
+        json_rpc_send_error(id, JSONRPC_ERR_INVALID_PARAMS, "job_run_id is required", NULL);
+        return;
+    }
+    if (!int_arg(id, args, "max_lines", 1, GLUE_LOGS_MAX_LINES, &max_lines)) return;
+    if (!g_logs || !g_client) {
+        send_tool_error(id, "CloudWatch Logs client is not configured");
+        return;
+    }
+    json = glue_get_job_run_logs(g_client, g_logs, run_id, job, max_lines, grep, g_concurrency, err, sizeof(err));
+    if (!json) {
+        send_tool_error(id, err[0] ? err : "CloudWatch Logs request failed");
+        return;
+    }
+    send_tool_json(id, json);
+    free(json);
+}
+
 void tools_handle_call(const char *id, const JsonValue *params) {
     const char *name;
     if (!params) {
@@ -223,6 +269,10 @@ void tools_handle_call(const char *id, const JsonValue *params) {
     }
     if (strcmp(name, TOOL_SFN_FAILED) == 0) {
         call_sfn_failed(id, json_object_get(params, "arguments"));
+        return;
+    }
+    if (strcmp(name, TOOL_RUN_LOGS) == 0) {
+        call_run_logs(id, json_object_get(params, "arguments"));
         return;
     }
     json_rpc_send_error(id, JSONRPC_ERR_METHOD_NOT_FOUND, "Unknown tool name", NULL);

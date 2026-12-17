@@ -12,8 +12,15 @@
 
 #include "aws_json.h"
 
-/* Provide the Glue and Step Functions clients and the number of parallel requests.
- * Call before mcp_serve_stdio(). Each client loads its own credentials on first use. */
-void glue_tools_configure(AwsJsonClient *glue, AwsJsonClient *sfn, int concurrency);
+typedef struct {
+    AwsJsonClient *glue;  /* AWS Glue                                      */
+    AwsJsonClient *sfn;   /* AWS Step Functions                            */
+    AwsJsonClient *logs;  /* CloudWatch Logs (Glue job run logs)           */
+    int concurrency;      /* parallel requests for fan-out operations      */
+} GlueToolsConfig;
+
+/* Provide the service clients. Call before mcp_serve_stdio(). The clients must outlive the
+ * server loop; each loads its own credentials on first use. */
+void glue_tools_configure(const GlueToolsConfig *config);
 
 #endif /* GLUE_TOOLS_H */
