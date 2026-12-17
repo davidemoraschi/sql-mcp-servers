@@ -29,6 +29,9 @@ typedef struct {
     AwsCredentials creds;
     bool creds_loaded;
     int timeout_ms;             /* per HTTP request                             */
+    volatile long long cooldown_ms; /* monotonic time until which calls pause after rate limiting */
+    int min_interval_ms;        /* pacing: minimum gap between requests of all threads, 0 = unpaced */
+    volatile long long next_slot_ms; /* monotonic time of the next free request slot            */
 } AwsJsonClient;
 
 /* Prepare a client. Does not touch credentials, so it is instant and never opens a browser. */
@@ -37,14 +40,18 @@ bool aws_json_open(AwsJsonClient *c, const char *service, const char *target_pre
                    int timeout_ms, char *err, size_t err_size);
 void aws_json_close(AwsJsonClient *c);
 
+/* Cap the request rate of this client across all threads (0 = unlimited). Set before the first call. */
+void aws_json_set_max_rps(AwsJsonClient *c, int requests_per_second);
+
 /* Load credentials on first use and reload them shortly before they expire
  * (an SSO profile reuses its cached token, so a browser only opens when that is stale too). */
 bool aws_json_refresh(AwsJsonClient *c, char *err, size_t err_size);
 
 /*
  * Call one operation with a JSON body. Returns the parsed response, or NULL with
- * a message in err. Throttling, 5xx responses and transport failures are retried
- * with exponential backoff before giving up. Free the result with json_free().
+ * a message in err. Throttling (up to 10 attempts, with a cooldown shared by all
+ * threads), 5xx responses and transport failures (5 attempts) are retried with
+ * exponential backoff before giving up. Free the result with json_free().
  */
 JsonValue *aws_json_call(const AwsJsonClient *c, const char *operation, const char *body,
                          char *err, size_t err_size);

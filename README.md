@@ -299,14 +299,15 @@ If startup reports that no static credentials were found for an SSO profile, ver
 
 ## AWS Glue MCP Server (`glue-mcp-server`)
 
-Monitors AWS Glue jobs so an LLM can automate pipeline monitoring and alerting. It talks to the Glue HTTPS JSON API (`X-Amz-Target: AWSGlue.*`) directly and reuses the Athena server's ANSI C credential, IAM Identity Center and SigV4 code. No AWS SDK, AWS CLI, or JSON library is used. On Windows it needs only system libraries (WinHTTP); on Linux it needs libcurl for TLS, like the other cloud servers, plus the system thread library.
+Monitors AWS Glue jobs and Step Functions state machines so an LLM can automate pipeline monitoring and alerting. It talks to the Glue and Step Functions HTTPS JSON APIs (`X-Amz-Target: AWSGlue.*` and `AWSStepFunctions.*`) directly and reuses the Athena server's ANSI C credential, IAM Identity Center and SigV4 code. No AWS SDK, AWS CLI, or JSON library is used. On Windows it needs only system libraries (WinHTTP); on Linux it needs libcurl for TLS, like the other cloud servers, plus the system thread library.
 
 Credentials are resolved on the first tool call, not at startup, so the MCP handshake is immediate even when an SSO login is pending. Authentication, profiles and the `AWS_*` variables work exactly as described for the Athena server above.
 
 | Variable | Default | Description |
 |---|---|---|
 | `AWS_REGION` | `AWS_DEFAULT_REGION` | AWS region containing the Glue jobs. One of these two variables is required. |
-| `GLUE_CONCURRENCY` | `8` | Parallel `GetJobRuns` requests (1 to 32). Lower it if you see throttling. |
+| `GLUE_CONCURRENCY` | `8` | Parallel requests for per-job and per-execution lookups (1 to 32). Lower it if you see throttling. |
+| `SFN_MAX_RPS` | `10` | Maximum Step Functions requests per second, across all threads (0 = unlimited). Step Functions API quotas are account-wide and shared with your own workflows, so a fast scan can throttle them; raise this only if you know the headroom. A scan of a few hundred state machines takes about a minute at the default. |
 | `GLUE_TIMEOUT_SECONDS` | `30` | Timeout of each HTTPS request. |
 | `AWS_PROFILE` | `default` | Shared-credentials or IAM Identity Center profile. |
 
@@ -316,6 +317,7 @@ Credentials are resolved on the first tool call, not at startup, so the MCP hand
 |---|---|
 | `glue_list_failed_jobs` | Jobs with at least one failed run in the last `hours` hours (default 24, maximum 2160). A run is failed when its state is `FAILED`, `ERROR` or `TIMEOUT`. |
 | `glue_get_job_runs` | Run history of one job (`job_name`, optional `hours` default 24, optional `max_runs` default 50, maximum 500): newest first, with a count per state and each run's id, state, attempt, start and completion time, duration and error message. |
+| `sfn_list_failed_executions` | Step Functions state machines with at least one execution that ended `FAILED` or `TIMED_OUT` in the last `hours` hours (default 24), with the Glue job that failed inside each execution. `detail_limit` (default 3, maximum 20) sets how many of the newest failed executions per state machine are described in detail. |
 
 `glue_list_failed_jobs` returns jobs ordered by most recent failure first. Each entry has `failed_runs`, `runs_in_window`, `last_failure` (`run_id`, `state`, `started_on`, `failed_at`, `attempt`, `execution_seconds`, `error_message`) and `latest_run` (state and start time of the job's newest run, so a monitor can tell a job that has recovered from one that is still failing). Jobs whose runs could not be read are listed under `errors` instead of being silently skipped.
 
@@ -326,9 +328,18 @@ How it stays fast:
 - Throttling (`ThrottlingException`, HTTP 429) and 5xx responses are retried with exponential backoff and jitter.
 - A job with more than 2,000 runs in range is marked `history_truncated`.
 
+`sfn_list_failed_executions` returns state machines ordered by most recent failure first. Each has `failed_executions` (all of them in the window), `latest_execution` (status and start of the newest execution of any status) and `executions`, the newest failures in detail: name, ARN, `started_on`, `stopped_on`, the Step Functions `error` and `cause`, `final_state` (the last state entered) and `glue_job_failures`. Each `glue_job_failures` entry names the `state` that ran the Glue task, the `job_name`, `job_run_id`, `job_run_state`, the Glue job's `error_message` and the Step Functions error code. Pass a `job_name` to `glue_get_job_runs` to see that job's history.
+
+How the Glue link works:
+
+- Standard state machines are listed with `ListStateMachines`; Express ones are skipped because they have no execution list. `ListExecutions` is called with `statusFilter` `FAILED` and `TIMED_OUT`, so only failures are paged, in parallel across state machines.
+- For the newest `detail_limit` failures of each state machine, one `GetExecutionHistory` call (newest 200 events, without payloads) is made. A Glue task started with the `.sync` integration fails with a `cause` that is the Glue job run as JSON, so the job name, run id and Glue error message are read from the history. No Glue API call is needed for this tool.
+- A failure is reported under `glue_job_failures` when its task `resourceType` contains `glue` (the optimized `glue:startJobRun` and the `aws-sdk:glue` integrations). Glue jobs started in some other way, for example by a Lambda function, are not linked. In that case `error` and `cause` still describe the failure.
+- If an execution's history cannot be read, it is returned with `history_error` instead of being dropped.
+
 ### IAM requirements
 
-`glue:GetJobs` and `glue:GetJobRuns`. The server is read-only.
+`glue:GetJobs` and `glue:GetJobRuns` for the Glue tools, and `states:ListStateMachines`, `states:ListExecutions` and `states:GetExecutionHistory` for `sfn_list_failed_executions`. The server is read-only.
 
 ### MCP configuration
 

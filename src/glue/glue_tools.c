@@ -8,6 +8,7 @@
 #include <string.h>
 #include "glue_tools.h"
 #include "glue_jobs.h"
+#include "sfn_executions.h"
 #include "rdbms_tools.h"
 #include "sf_buf.h"
 
@@ -15,12 +16,15 @@
 #define SERVER_VERSION "1.0.0"
 #define TOOL_FAILED_JOBS "glue_list_failed_jobs"
 #define TOOL_JOB_RUNS "glue_get_job_runs"
+#define TOOL_SFN_FAILED "sfn_list_failed_executions"
 
-static AwsJsonClient *g_client;
+static AwsJsonClient *g_client; /* Glue */
+static AwsJsonClient *g_sfn;    /* Step Functions */
 static int g_concurrency = 8;
 
-void glue_tools_configure(AwsJsonClient *client, int concurrency) {
-    g_client = client;
+void glue_tools_configure(AwsJsonClient *glue, AwsJsonClient *sfn, int concurrency) {
+    g_client = glue;
+    g_sfn = sfn;
     g_concurrency = concurrency > 0 ? concurrency : 1;
 }
 
@@ -62,6 +66,23 @@ void tools_handle_list(const char *id) {
         "\"max_runs\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":500,\"default\":50,"
         "\"description\":\"Maximum number of runs to return\"}},"
         "\"required\":[\"job_name\"],\"additionalProperties\":false},"
+        "\"annotations\":{\"readOnlyHint\":true,\"idempotentHint\":true,\"openWorldHint\":true}},"
+        "{\"name\":\"" TOOL_SFN_FAILED "\","
+        "\"description\":\"List the AWS Step Functions state machines that had at least one execution end FAILED or "
+        "TIMED_OUT in the last N hours (default 24), with the AWS Glue job that failed inside each execution. "
+        "State machines are ordered by most recent failure first. For the newest detail_limit failed executions of "
+        "each state machine (default 3) it returns the execution name and ARN, times, the Step Functions error and "
+        "cause, final_state (the last state entered) and glue_job_failures: for every failed Glue task the state "
+        "name, job_name, job_run_id, job_run_state and the Glue job's error_message. latest_execution shows whether "
+        "the state machine has recovered. Express state machines are skipped. Use glue_get_job_runs with a "
+        "job_name from the result to see that job's run history.\","
+        "\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+        "\"hours\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":2160,\"default\":24,"
+        "\"description\":\"Look-back window in hours, based on when each execution stopped\"},"
+        "\"detail_limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":20,\"default\":3,"
+        "\"description\":\"Failed executions to describe in detail per state machine (newest first); "
+        "failed_executions always counts all of them\"}},"
+        "\"additionalProperties\":false},"
         "\"annotations\":{\"readOnlyHint\":true,\"idempotentHint\":true,\"openWorldHint\":true}}"
         "]}");
 }
@@ -161,6 +182,26 @@ static void call_job_runs(const char *id, const JsonValue *args) {
     free(json);
 }
 
+static void call_sfn_failed(const char *id, const JsonValue *args) {
+    int hours = GLUE_DEFAULT_WINDOW_HOURS, limit = SFN_DEFAULT_DETAIL_LIMIT;
+    char err[2048] = "";
+    char *json;
+    if (!int_arg(id, args, "hours", 1, GLUE_MAX_WINDOW_HOURS, &hours) ||
+        !int_arg(id, args, "detail_limit", 1, SFN_MAX_DETAIL_LIMIT, &limit))
+        return;
+    if (!g_sfn) {
+        send_tool_error(id, "Step Functions client is not configured");
+        return;
+    }
+    json = sfn_list_failed_executions(g_sfn, hours, limit, g_concurrency, err, sizeof(err));
+    if (!json) {
+        send_tool_error(id, err[0] ? err : "Step Functions request failed");
+        return;
+    }
+    send_tool_json(id, json);
+    free(json);
+}
+
 void tools_handle_call(const char *id, const JsonValue *params) {
     const char *name;
     if (!params) {
@@ -178,6 +219,10 @@ void tools_handle_call(const char *id, const JsonValue *params) {
     }
     if (strcmp(name, TOOL_JOB_RUNS) == 0) {
         call_job_runs(id, json_object_get(params, "arguments"));
+        return;
+    }
+    if (strcmp(name, TOOL_SFN_FAILED) == 0) {
+        call_sfn_failed(id, json_object_get(params, "arguments"));
         return;
     }
     json_rpc_send_error(id, JSONRPC_ERR_METHOD_NOT_FOUND, "Unknown tool name", NULL);

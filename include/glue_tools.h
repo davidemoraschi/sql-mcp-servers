@@ -12,7 +12,8 @@
 
 #include "aws_json.h"
 
-/* Provide the Glue client and the number of parallel requests. Call before mcp_serve_stdio(). */
-void glue_tools_configure(AwsJsonClient *client, int concurrency);
+/* Provide the Glue and Step Functions clients and the number of parallel requests.
+ * Call before mcp_serve_stdio(). Each client loads its own credentials on first use. */
+void glue_tools_configure(AwsJsonClient *glue, AwsJsonClient *sfn, int concurrency);
 
 #endif /* GLUE_TOOLS_H */
